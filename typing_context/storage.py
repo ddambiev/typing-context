@@ -67,6 +67,7 @@ class Store:
             "settings": {
                 "monitoring": self.settings.monitoring,
                 "notifications": self.settings.notifications,
+                "notification_timeout_seconds": self.settings.notification_timeout_seconds,
                 "poll_interval_ms": self.settings.poll_interval_ms,
                 "autocorrect": self.settings.autocorrect,
                 "autostart": self.settings.autostart,

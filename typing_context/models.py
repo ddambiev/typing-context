@@ -61,6 +61,7 @@ class LayoutRule:
 class Settings:
     monitoring: bool = True
     notifications: bool = True
+    notification_timeout_seconds: int = 10
     poll_interval_ms: int = 500
     autocorrect: bool = False
     autostart: bool = False
@@ -74,12 +75,16 @@ class Settings:
         interval = data.get("poll_interval_ms", 500)
         if not isinstance(interval, int) or not 200 <= interval <= 5000:
             interval = 500
+        timeout = data.get("notification_timeout_seconds", 10)
+        if not isinstance(timeout, int) or isinstance(timeout, bool) or not 0 <= timeout <= 3600:
+            timeout = 10
         theme = data.get("theme", "system")
         if theme not in ("system", "light", "dark"):
             theme = "system"
         return cls(
             monitoring=bool(data.get("monitoring", True)),
             notifications=bool(data.get("notifications", True)),
+            notification_timeout_seconds=timeout,
             poll_interval_ms=interval,
             autocorrect=bool(data.get("autocorrect", False)),
             autostart=bool(data.get("autostart", False)),

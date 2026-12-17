@@ -41,6 +41,9 @@ class Toast(tk.Toplevel):
         ttk.Button(buttons, text="Запомнить для окна", command=lambda: app.save_rule("window")).pack(side="left")
         ttk.Button(buttons, text="Для приложения", command=lambda: app.save_rule("app")).pack(side="left", padx=6)
         ttk.Button(buttons, text="Закрыть", command=self.destroy).pack(side="right")
+        timeout = app.service.store.settings.notification_timeout_seconds
+        if timeout > 0:
+            self.after(timeout * 1000, self.destroy)
         self.update_idletasks()
         x = self.winfo_screenwidth() - self.winfo_reqwidth() - 20
         y = self.winfo_screenheight() - self.winfo_reqheight() - 60
@@ -70,6 +73,7 @@ class App(tk.Tk):
         self.theme_icon = None
         self.monitoring_var = tk.BooleanVar(value=service.store.settings.monitoring)
         self.notifications_var = tk.BooleanVar(value=service.store.settings.notifications)
+        self.notification_timeout_var = tk.StringVar(value=str(service.store.settings.notification_timeout_seconds))
         self.autocorrect_var = tk.BooleanVar(value=service.store.settings.autocorrect)
         self.autostart_var = tk.BooleanVar(value=service.store.settings.autostart)
         self.close_to_tray_var = tk.BooleanVar(value=service.store.settings.close_to_tray)
@@ -162,11 +166,20 @@ class App(tk.Tk):
         ).pack(side="left")
         if not self.tray.available:
             tray_check.state(["disabled"])
+        notification_options = ttk.Frame(footer)
+        notification_options.pack(fill="x")
         ttk.Checkbutton(
-            footer, text="Предлагать сохранить раскладку для новых окон",
-            variable=self.notifications_var,
-            command=lambda: self.service.set_notifications(self.notifications_var.get()),
-        ).pack(anchor="w")
+            notification_options, text="Предлагать сохранить раскладку для новых окон",
+            variable=self.notifications_var, command=self.toggle_notifications,
+        ).pack(side="left")
+        ttk.Label(notification_options, text="Автоскрытие, сек (0 — вручную):").pack(side="left", padx=(14, 5))
+        timeout_input = ttk.Spinbox(
+            notification_options, from_=0, to=3600, width=5,
+            textvariable=self.notification_timeout_var, command=self.save_notification_timeout,
+        )
+        timeout_input.pack(side="left")
+        timeout_input.bind("<Return>", lambda _event: self.save_notification_timeout())
+        timeout_input.bind("<FocusOut>", lambda _event: self.save_notification_timeout())
         ttk.Label(footer, textvariable=self.status_var, style="Secondary.TLabel", wraplength=700).pack(anchor="w", pady=(5, 0))
         if platform_warning:
             ttk.Label(footer, text=platform_warning, style="Warning.TLabel", wraplength=700).pack(anchor="w", pady=(3, 0))
@@ -450,6 +463,24 @@ class App(tk.Tk):
             messagebox.showerror("TypingContext", f"Не удалось изменить автозапуск:\n{error}", parent=self)
             return
         self.service.store.settings.autostart = enabled
+        self.service.store.save()
+
+    def toggle_notifications(self) -> None:
+        enabled = self.notifications_var.get()
+        self.service.set_notifications(enabled)
+        if not enabled and self.toast and self.toast.winfo_exists():
+            self.toast.destroy()
+
+    def save_notification_timeout(self) -> None:
+        try:
+            timeout = int(self.notification_timeout_var.get().strip())
+            if not 0 <= timeout <= 3600:
+                raise ValueError
+        except ValueError:
+            self.notification_timeout_var.set(str(self.service.store.settings.notification_timeout_seconds))
+            return
+        self.notification_timeout_var.set(str(timeout))
+        self.service.store.settings.notification_timeout_seconds = timeout
         self.service.store.save()
 
     def toggle_close_to_tray(self) -> None:

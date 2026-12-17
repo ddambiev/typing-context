@@ -231,6 +231,8 @@ class DictionaryTests(unittest.TestCase):
             store = Store(path)
             self.assertFalse(store.settings.autocorrect)
             self.assertFalse(store.settings.autostart)
+            self.assertEqual(store.settings.notification_timeout_seconds, 10)
+            store.settings.notification_timeout_seconds = 0
             store.settings.autocorrect = True
             store.settings.autostart = True
             store.save()
@@ -238,6 +240,14 @@ class DictionaryTests(unittest.TestCase):
             self.assertTrue(loaded.settings.autocorrect)
             self.assertTrue(loaded.settings.autostart)
             self.assertTrue(loaded.settings.close_to_tray)
+            self.assertEqual(loaded.settings.notification_timeout_seconds, 0)
+
+    def test_notification_timeout_is_validated(self):
+        from typing_context.models import Settings
+
+        self.assertEqual(Settings.from_dict({"notification_timeout_seconds": 45}).notification_timeout_seconds, 45)
+        for invalid in (-1, 3601, "30", True, None):
+            self.assertEqual(Settings.from_dict({"notification_timeout_seconds": invalid}).notification_timeout_seconds, 10)
 
 
 if __name__ == "__main__":
