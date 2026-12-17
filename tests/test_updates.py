@@ -68,6 +68,7 @@ class UpdateTests(unittest.TestCase):
         install_after_delay(Path("dist/TypingContext-Setup-1.2.3.exe"), 4321)
         mock_wait.assert_called_once_with(4321)
         self.assertIn("/SILENT", mock_popen.call_args.args[0])
+        self.assertEqual(mock_popen.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
 
 
 if __name__ == "__main__":

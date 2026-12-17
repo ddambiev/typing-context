@@ -120,4 +120,10 @@ def wait_for_process_exit(pid: int | None) -> None:
 def install_after_delay(installer: Path, parent_pid: int | None = None) -> None:
     """Выполняется в отдельном процессе после завершения основного приложения."""
     wait_for_process_exit(parent_pid)
-    subprocess.Popen([str(installer.resolve()), "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"])
+    environment = os.environ.copy()
+    # Наследуется установщиком и приложением, которое он запускает после обновления.
+    environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen(
+        [str(installer.resolve()), "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"],
+        env=environment,
+    )
