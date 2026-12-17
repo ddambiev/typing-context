@@ -55,8 +55,18 @@ class UpdateTests(unittest.TestCase):
         start_windows_installer(Path("dist/TypingContext-Setup-1.2.3.exe"))
         arguments = mock_popen.call_args.args[0]
         self.assertIn("--install-update", arguments)
-        self.assertIn("TypingContext-Setup-1.2.3.exe", arguments[-1])
+        self.assertIn("TypingContext-Setup-1.2.3.exe", arguments[-2])
+        self.assertTrue(arguments[-1].isdigit())
         self.assertTrue(mock_popen.call_args.kwargs["close_fds"])
+
+    @patch("typing_context.updates.wait_for_process_exit")
+    @patch("typing_context.updates.subprocess.Popen")
+    def test_installer_starts_after_parent_process_exits(self, mock_popen, mock_wait):
+        from typing_context.updates import install_after_delay
+
+        install_after_delay(Path("dist/TypingContext-Setup-1.2.3.exe"), 4321)
+        mock_wait.assert_called_once_with(4321)
+        self.assertIn("/SILENT", mock_popen.call_args.args[0])
 
 
 if __name__ == "__main__":

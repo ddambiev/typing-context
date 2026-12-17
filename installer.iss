@@ -1,5 +1,5 @@
 #define MyAppName "TypingContext"
-#define MyAppVersion "0.8.0"
+#define MyAppVersion "0.8.1"
 #define MyAppPublisher "TypingContext"
 #define MyAppExeName "TypingContext.exe"
 
@@ -15,7 +15,7 @@ PrivilegesRequired=lowest
 CloseApplications=yes
 RestartApplications=no
 OutputDir=dist
-OutputBaseFilename=TypingContext-Setup-0.8.0
+OutputBaseFilename=TypingContext-Setup-0.8.1
 SetupIconFile=assets\typing_context.ico
 UninstallDisplayIcon={app}\TypingContext.exe
 Compression=lzma2
@@ -46,4 +46,4 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\TypingContext"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,TypingContext}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,TypingContext}"; Flags: nowait postinstall

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import ctypes
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import URLError
@@ -90,7 +91,7 @@ def start_windows_installer(installer: Path) -> None:
     command = [str(executable)]
     if not getattr(sys, "frozen", False):
         command.append(str(Path(__file__).resolve().parents[1] / "run.py"))
-    command.extend(["--install-update", str(installer.resolve())])
+    command.extend(["--install-update", str(installer.resolve()), str(os.getpid())])
     subprocess.Popen(
         command,
         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
@@ -98,7 +99,21 @@ def start_windows_installer(installer: Path) -> None:
     )
 
 
-def install_after_delay(installer: Path) -> None:
+def wait_for_process_exit(pid: int | None) -> None:
+    """Ждёт системный сигнал завершения процесса, а не приблизительную паузу."""
+    if pid is None:
+        return
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if handle:
+        kernel32.WaitForSingleObject(handle, 60_000)
+        kernel32.CloseHandle(handle)
+
+
+def install_after_delay(installer: Path, parent_pid: int | None = None) -> None:
     """Выполняется в отдельном процессе после завершения основного приложения."""
-    time.sleep(3)
+    wait_for_process_exit(parent_pid)
     subprocess.Popen([str(installer.resolve()), "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"])
