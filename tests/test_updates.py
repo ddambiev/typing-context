@@ -50,15 +50,12 @@ class UpdateTests(unittest.TestCase):
         }).encode())
         self.assertEqual(latest_release().installer_url, "")
 
-    @patch("typing_context.updates.os.getpid", return_value=4321)
     @patch("typing_context.updates.subprocess.Popen")
-    def test_installer_waits_for_application_to_exit(self, mock_popen, _mock_getpid):
+    def test_installer_waits_for_application_to_exit(self, mock_popen):
         start_windows_installer(Path("dist/TypingContext-Setup-1.2.3.exe"))
         arguments = mock_popen.call_args.args[0]
-        command = arguments[-1]
-        self.assertIn("Wait-Process -Id 4321 -Timeout 60", command)
-        self.assertIn("TypingContext-Setup-1.2.3.exe", command)
-        self.assertIn("'/SILENT'", command)
+        self.assertIn("--install-update", arguments)
+        self.assertIn("TypingContext-Setup-1.2.3.exe", arguments[-1])
         self.assertTrue(mock_popen.call_args.kwargs["close_fds"])
 
 
