@@ -51,6 +51,30 @@ class DictionaryTests(unittest.TestCase):
         self.assertIsNone(correction_for("gh"))
         self.assertIsNone(correction_for("qwertyuiop"))
 
+    def test_reported_words_and_short_prepositions_are_corrected(self):
+        expected = {
+            "ghbdtn": "привет", "lj,hsq": "добрый", "ltym": "день", "djn": "вот",
+            "'nb": "эти", "ckjdf": "слова", "yt": "не", "jnrjhhtrnbhjdfkj": "откорректировало",
+            "fdnjvfnjv": "автоматом", "x`v": "чём", "ghj,ktvf": "проблема",
+        }
+        for mistyped, word in expected.items():
+            with self.subTest(word=word):
+                self.assertEqual(correction_for(mistyped), (word, "ru"))
+
+    def test_legacy_dictionary_receives_only_new_default_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dictionary.json"
+            path.write_text(json.dumps({"ru": ["своё"], "en": ["custom"]}), encoding="utf-8")
+            dictionary = Dictionary(path)
+            self.assertIn("своё", dictionary.russian)
+            self.assertIn("проблема", dictionary.russian)
+            self.assertNotIn("привет", dictionary.russian)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 2)
+            dictionary.russian.remove("проблема")
+            dictionary.save(dictionary.russian, dictionary.english)
+            dictionary.reload(force=True)
+            self.assertNotIn("проблема", dictionary.russian)
+
     def test_json_dictionary_is_created_and_custom_words_work(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "dictionary.json"

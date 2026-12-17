@@ -12,6 +12,11 @@ EN_RU = dict(zip(
 ))
 RU_EN = {value: key for key, value in EN_RU.items()}
 
+DICTIONARY_VERSION = 2
+RUSSIAN_ADDITIONS_V2 = frozenset(
+    "слова откорректировал откорректировало автоматом чём проблема".split()
+)
+
 RUSSIAN_WORDS = frozenset("""
 а без более больше будем будет буду бы был была были было быть в вам вас весь вот все всех всё вы где говорит
 да даже для до его ей если есть ещё же жизнь за здесь и из или им их к как какая когда кто ли лишь мне может
@@ -39,7 +44,7 @@ RUSSIAN_WORDS = frozenset("""
 октябрь ноябрь декабрь красный синий зелёный жёлтый чёрный белый серый цвет размер ширина высота центр строка столбец
 книга музыка фильм фотография новость новости магазин покупка цена деньги оплата заказ доставка поездка дорога машина
 школа университет учитель студент урок образование здоровье врач больница спорт еда вода чай кофе завтрак обед ужин
-""".split())
+""".split()) | RUSSIAN_ADDITIONS_V2
 
 ENGLISH_WORDS = frozenset("""
 a about after again all also am an and any are as at back be because been before but by call can come could day did do
@@ -76,8 +81,7 @@ def translate_layout(text: str, target: str) -> str:
     return "".join(result)
 
 
-def read_dictionary(path: Path) -> tuple[set[str], set[str]]:
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+def _parse_dictionary(data) -> tuple[set[str], set[str]]:
     if not isinstance(data, dict) or not isinstance(data.get("ru"), list) or not isinstance(data.get("en"), list):
         raise ValueError("Ожидаются списки «ru» и «en»")
     russian = {item.strip().casefold() for item in data["ru"] if isinstance(item, str) and item.strip()}
@@ -85,9 +89,14 @@ def read_dictionary(path: Path) -> tuple[set[str], set[str]]:
     return russian, english
 
 
+def read_dictionary(path: Path) -> tuple[set[str], set[str]]:
+    return _parse_dictionary(json.loads(path.read_text(encoding="utf-8-sig")))
+
+
 def write_dictionary(path: Path, russian: set[str], english: set[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
+        "version": DICTIONARY_VERSION,
         "description": "Добавляйте отдельные слова без пробелов в списки ru и en. Изменения применяются автоматически.",
         "ru": sorted(russian), "en": sorted(english),
     }
@@ -121,8 +130,17 @@ class Dictionary:
             mtime = self.path.stat().st_mtime_ns
             if not force and mtime == self._mtime_ns:
                 return False
+            data = json.loads(self.path.read_text(encoding="utf-8-sig"))
+            russian, english = _parse_dictionary(data)
+            version = data.get("version", 1)
+            if not isinstance(version, int) or isinstance(version, bool):
+                version = 1
+            if version < DICTIONARY_VERSION:
+                russian |= RUSSIAN_ADDITIONS_V2
+                self._write(russian, english)
+                mtime = self.path.stat().st_mtime_ns
             self._mtime_ns = mtime
-            self.russian, self.english = read_dictionary(self.path)
+            self.russian, self.english = russian, english
             return True
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
             self.on_error(f"Словарь не загружен: {error}. Используется предыдущая версия.")
@@ -142,7 +160,7 @@ _default_dictionary = Dictionary()
 
 
 def correction_for(word: str, dictionary: Dictionary | None = None) -> tuple[str, str] | None:
-    if len(word) < 3:
+    if len(word) < 2:
         return None
     dictionary = dictionary or _default_dictionary
     for target, source_words, target_words in (
