@@ -19,7 +19,7 @@ from .journal import JournalWindow
 from .service import MonitorService, Snapshot
 from .theme import ThemeManager
 from .tray import TrayIcon
-from .updates import Release, download_installer, latest_release, version_number
+from .updates import Release, download_installer, latest_release, start_windows_installer, version_number
 
 
 class Toast(tk.Toplevel):
@@ -410,7 +410,7 @@ class App(tk.Tk):
             f"TypingContext {release.version} загружен.\n\nУстановить сейчас? Приложение будет закрыто.",
             parent=self,
         ):
-            subprocess.Popen([str(installer), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"])
+            start_windows_installer(installer)
             self.quit_app()
         else:
             self.set_status(f"Установщик сохранён: {installer}")

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,3 +81,18 @@ def download_installer(release: Release) -> Path:
         target.unlink(missing_ok=True)
         raise ValueError("Загруженный установщик повреждён")
     return target
+
+
+def start_windows_installer(installer: Path) -> None:
+    """Запускает установщик только после полного завершения текущего процесса."""
+    installer = installer.resolve()
+    quoted_path = str(installer).replace("'", "''")
+    command = (
+        f"Wait-Process -Id {os.getpid()} -Timeout 60 -ErrorAction SilentlyContinue; "
+        f"& '{quoted_path}' '/SILENT' '/NORESTART' '/CLOSEAPPLICATIONS'"
+    )
+    subprocess.Popen(
+        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", command],
+        creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
+        close_fds=True,
+    )

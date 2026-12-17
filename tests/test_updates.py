@@ -3,10 +3,11 @@ from __future__ import annotations
 import io
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
-from typing_context.updates import latest_release, version_number
+from typing_context.updates import latest_release, start_windows_installer, version_number
 
 
 class FakeResponse(io.BytesIO):
@@ -48,6 +49,17 @@ class UpdateTests(unittest.TestCase):
             "tag_name": "v1.2.3", "html_url": "https://example.invalid", "assets": [],
         }).encode())
         self.assertEqual(latest_release().installer_url, "")
+
+    @patch("typing_context.updates.os.getpid", return_value=4321)
+    @patch("typing_context.updates.subprocess.Popen")
+    def test_installer_waits_for_application_to_exit(self, mock_popen, _mock_getpid):
+        start_windows_installer(Path("dist/TypingContext-Setup-1.2.3.exe"))
+        arguments = mock_popen.call_args.args[0]
+        command = arguments[-1]
+        self.assertIn("Wait-Process -Id 4321 -Timeout 60", command)
+        self.assertIn("TypingContext-Setup-1.2.3.exe", command)
+        self.assertIn("'/SILENT'", command)
+        self.assertTrue(mock_popen.call_args.kwargs["close_fds"])
 
 
 if __name__ == "__main__":
