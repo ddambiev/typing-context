@@ -58,6 +58,7 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("TypingContext-Setup-1.2.3.exe", arguments[-2])
         self.assertTrue(arguments[-1].isdigit())
         self.assertTrue(mock_popen.call_args.kwargs["close_fds"])
+        self.assertEqual(mock_popen.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
 
     @patch("typing_context.updates.wait_for_process_exit")
     @patch("typing_context.updates.subprocess.Popen")

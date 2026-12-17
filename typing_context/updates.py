@@ -92,8 +92,12 @@ def start_windows_installer(installer: Path) -> None:
     if not getattr(sys, "frozen", False):
         command.append(str(Path(__file__).resolve().parents[1] / "run.py"))
     command.extend(["--install-update", str(installer.resolve()), str(os.getpid())])
+    environment = os.environ.copy()
+    # Помощник должен распаковаться отдельно и пережить временный каталог родителя.
+    environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     subprocess.Popen(
         command,
+        env=environment,
         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
         close_fds=True,
     )
