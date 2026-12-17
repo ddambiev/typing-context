@@ -1,0 +1,4 @@
+pynput>=1.7,<2
+pystray>=0.19,<1
+Pillow>=10,<13
+darkdetect>=0.8,<1
