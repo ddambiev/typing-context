@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -59,6 +60,18 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(arguments[-1].isdigit())
         self.assertTrue(mock_popen.call_args.kwargs["close_fds"])
         self.assertEqual(mock_popen.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+
+    @patch("typing_context.updates.subprocess.Popen")
+    def test_frozen_helper_runs_outside_installed_executable(self, mock_popen):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "TypingContext.exe"
+            executable.write_bytes(b"test executable")
+            with patch("typing_context.updates.sys.executable", str(executable)), patch("typing_context.updates.sys.frozen", True, create=True):
+                start_windows_installer(Path("dist/TypingContext-Setup-1.2.3.exe"))
+            helper = Path(mock_popen.call_args.args[0][0])
+            self.assertNotEqual(helper, executable)
+            self.assertEqual(helper.read_bytes(), b"test executable")
+            helper.unlink()
 
     @patch("typing_context.updates.wait_for_process_exit")
     @patch("typing_context.updates.subprocess.Popen")

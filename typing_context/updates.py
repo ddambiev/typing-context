@@ -4,9 +4,11 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import URLError
@@ -89,7 +91,19 @@ def start_windows_installer(installer: Path) -> None:
     """Запускает отдельную копию приложения как отложенный помощник обновления."""
     executable = Path(sys.executable).resolve()
     command = [str(executable)]
-    if not getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False):
+        cutoff = time.time() - 3600
+        for old_helper in Path(tempfile.gettempdir()).glob("TypingContext-update-*.exe"):
+            try:
+                if old_helper.stat().st_mtime < cutoff:
+                    old_helper.unlink()
+            except OSError:
+                pass
+        with tempfile.NamedTemporaryFile(prefix="TypingContext-update-", suffix=".exe", delete=False) as helper:
+            helper_path = Path(helper.name)
+        shutil.copyfile(executable, helper_path)
+        command = [str(helper_path)]
+    else:
         command.append(str(Path(__file__).resolve().parents[1] / "run.py"))
     command.extend(["--install-update", str(installer.resolve()), str(os.getpid())])
     environment = os.environ.copy()
