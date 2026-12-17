@@ -9,7 +9,7 @@ import webbrowser
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from . import __version__
+from . import __release_date__, __version__
 from .autocorrect import AutoCorrector
 from .autostart import set_autostart
 from .dictionary_editor import DictionaryEditor
@@ -166,6 +166,16 @@ class App(tk.Tk):
         ttk.Label(footer, textvariable=self.status_var, style="Secondary.TLabel", wraplength=700).pack(anchor="w", pady=(5, 0))
         if platform_warning:
             ttk.Label(footer, text=platform_warning, style="Warning.TLabel", wraplength=700).pack(anchor="w", pady=(3, 0))
+        meta = ttk.Frame(footer)
+        meta.pack(fill="x")
+        version_link = ttk.Label(
+            meta, text=f"v{__version__} · {__release_date__} · GitHub",
+            style="Secondary.TLabel", cursor="hand2",
+        )
+        version_link.pack(side="right", pady=(5, 0))
+        version_link.bind("<Button-1>", lambda _event: webbrowser.open(
+            f"https://github.com/ddambiev/typing-context/releases/tag/v{__version__}"
+        ))
 
     def _update_snapshot(self) -> None:
         snapshot = self.service.snapshot
