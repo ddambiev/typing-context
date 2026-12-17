@@ -82,8 +82,7 @@ class AutoCorrector:
                 self._listener = None
                 return False
         elif self._listener:
-            self._listener.stop()
-            self._listener = None
+            self._stop_listener()
             self.buffer = ""
         self.store.settings.autocorrect = enabled
         self.store.save()
@@ -94,9 +93,15 @@ class AutoCorrector:
         return True
 
     def close(self) -> None:
-        if self._listener:
-            self._listener.stop()
-            self._listener = None
+        self._stop_listener()
+
+    def _stop_listener(self) -> None:
+        listener = self._listener
+        self._listener = None
+        if listener:
+            listener.stop()
+            if listener is not threading.current_thread():
+                listener.join(timeout=2)
 
     def _on_release(self, key) -> None:
         from pynput.keyboard import Key

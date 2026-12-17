@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from typing_context.autocorrect import AutoCorrector
 from typing_context.dictionary import Dictionary, correction_for, read_dictionary, translate_layout, write_dictionary
@@ -241,6 +242,18 @@ class DictionaryTests(unittest.TestCase):
             self.assertTrue(loaded.settings.autostart)
             self.assertTrue(loaded.settings.close_to_tray)
             self.assertEqual(loaded.settings.notification_timeout_seconds, 0)
+
+    def test_close_stops_and_joins_keyboard_listener(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / "settings.json")
+            corrector = AutoCorrector(FakeAdapter(), store, lambda: None, lambda text: None)
+            listener = Mock()
+            corrector._listener = listener
+            corrector.close()
+            listener.stop.assert_called_once_with()
+            listener.join.assert_called_once_with(timeout=2)
+            self.assertIsNone(corrector._listener)
+            corrector.close()
 
     def test_notification_timeout_is_validated(self):
         from typing_context.models import Settings

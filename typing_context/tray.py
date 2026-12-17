@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from typing import Callable
 
 from .icon import create_app_image
@@ -12,6 +13,7 @@ class TrayIcon:
         self.on_exit = on_exit
         self.on_status = on_status
         self.icon = None
+        self._thread: threading.Thread | None = None
 
     @property
     def available(self) -> bool:
@@ -32,10 +34,14 @@ class TrayIcon:
             pystray.MenuItem("Выход", lambda: self.on_exit()),
         )
         self.icon = pystray.Icon("TypingContext", image, "TypingContext", menu)
-        self.icon.run_detached()
+        self._thread = threading.Thread(target=self.icon.run, name="tray-icon", daemon=True)
+        self._thread.start()
         return True
 
     def close(self) -> None:
         if self.icon:
             self.icon.stop()
             self.icon = None
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2)
+        self._thread = None
