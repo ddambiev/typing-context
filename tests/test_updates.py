@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 from typing_context.updates import latest_release, version_number
 
@@ -31,6 +32,15 @@ class UpdateTests(unittest.TestCase):
         release = latest_release()
         self.assertEqual(release.version, "1.2.3")
         self.assertTrue(release.installer_url.endswith("TypingContext-Setup-1.2.3.exe"))
+
+    @patch("typing_context.updates.urlopen")
+    def test_web_page_fallback_when_api_times_out(self, mock_urlopen):
+        response = FakeResponse(b"release")
+        response.geturl = lambda: "https://github.com/ddambiev/typing-context/releases/tag/v1.2.3"
+        mock_urlopen.side_effect = [URLError(TimeoutError("timeout")), response]
+        release = latest_release()
+        self.assertEqual(release.version, "1.2.3")
+        self.assertIn("TypingContext-Setup-1.2.3.exe", release.installer_url)
 
     @patch("typing_context.updates.urlopen")
     def test_release_without_installer_is_reported(self, mock_urlopen):

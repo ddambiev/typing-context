@@ -419,7 +419,12 @@ class App(tk.Tk):
         self._update_checking = False
         self.set_status("Не удалось проверить обновления")
         if manual:
-            messagebox.showerror("Обновления", f"Не удалось получить обновление:\n{error}", parent=self)
+            if messagebox.askyesno(
+                "Обновления",
+                f"Не удалось получить обновление:\n{error}\n\nОткрыть страницу релизов в браузере?",
+                parent=self,
+            ):
+                webbrowser.open("https://github.com/ddambiev/typing-context/releases/latest")
 
     def enable_initial_autocorrect(self) -> None:
         if not self.corrector.set_enabled(True):

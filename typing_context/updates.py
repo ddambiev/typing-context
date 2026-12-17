@@ -5,6 +5,7 @@ import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 RELEASE_API = "https://api.github.com/repos/ddambiev/typing-context/releases/latest"
@@ -28,16 +29,37 @@ def version_number(version: str) -> tuple[int, ...]:
 
 def latest_release() -> Release:
     request = Request(RELEASE_API, headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
-    with urlopen(request, timeout=8) as response:
-        data = json.load(response)
-    version = str(data["tag_name"]).removeprefix("v")
-    version_number(version)
-    installer_url = next(
-        (asset["browser_download_url"] for asset in data.get("assets", [])
-         if asset.get("name") == f"TypingContext-Setup-{version}.exe"),
-        "",
+    try:
+        with urlopen(request, timeout=20) as response:
+            data = json.load(response)
+        version = str(data["tag_name"]).removeprefix("v")
+        version_number(version)
+        installer_url = next(
+            (asset["browser_download_url"] for asset in data.get("assets", [])
+             if asset.get("name") == f"TypingContext-Setup-{version}.exe"),
+            "",
+        )
+        return Release(version, data["html_url"], installer_url, data.get("body") or "")
+    except (URLError, TimeoutError):
+        # В некоторых рабочих сетях api.github.com заблокирован, а обычный GitHub доступен.
+        return _latest_release_from_page()
+
+
+def _latest_release_from_page() -> Release:
+    request = Request(
+        "https://github.com/ddambiev/typing-context/releases/latest",
+        headers={"User-Agent": USER_AGENT},
     )
-    return Release(version, data["html_url"], installer_url, data.get("body") or "")
+    with urlopen(request, timeout=20) as response:
+        page_url = response.geturl()
+        response.read(128 * 1024)  # Подтверждаем доступность страницы; версия указана в URL.
+    match = re.search(r"/releases/tag/v(\d+(?:\.\d+)*)$", page_url)
+    if not match:
+        raise ValueError("Не удалось определить последнюю версию на странице GitHub")
+    version = match.group(1)
+    filename = f"TypingContext-Setup-{version}.exe"
+    installer_url = f"https://github.com/ddambiev/typing-context/releases/download/v{version}/{filename}"
+    return Release(version, page_url, installer_url, "")
 
 
 def download_installer(release: Release) -> Path:
@@ -45,7 +67,7 @@ def download_installer(release: Release) -> Path:
         raise ValueError("В релизе нет установщика Windows")
     request = Request(release.installer_url, headers={"User-Agent": USER_AGENT})
     target = Path(tempfile.gettempdir()) / f"TypingContext-Setup-{release.version}.exe"
-    with urlopen(request, timeout=60) as response, target.open("wb") as stream:
+    with urlopen(request, timeout=120) as response, target.open("wb") as stream:
         size = 0
         while chunk := response.read(1024 * 1024):
             size += len(chunk)
