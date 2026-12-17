@@ -89,7 +89,6 @@ class App(tk.Tk):
 
     def _build(self, platform_warning: str) -> None:
         root = ttk.Frame(self, padding=16)
-        root.pack(fill="both", expand=True)
         header = ttk.Frame(root)
         header.pack(fill="x")
         ttk.Label(header, text="TypingContext", font=("TkDefaultFont", 18, "bold")).pack(side="left")
@@ -176,6 +175,8 @@ class App(tk.Tk):
         version_link.bind("<Button-1>", lambda _event: webbrowser.open(
             f"https://github.com/ddambiev/typing-context/releases/tag/v{__version__}"
         ))
+        # Сначала резервируем место под нижнюю панель, иначе растянутый список скрывает её.
+        root.pack(fill="both", expand=True)
 
     def _update_snapshot(self) -> None:
         snapshot = self.service.snapshot
