@@ -277,7 +277,10 @@ class App(tk.Tk):
         choices = [layout.name for layout in layouts]
         combo = ttk.Combobox(root, textvariable=selected, values=choices, state="readonly", width=42)
         combo.pack(fill="x", pady=(12, 16))
-        combo.current(next(index for index, layout in enumerate(layouts) if layout.id == rule.layout_id))
+        selected_index = next(index for index, layout in enumerate(layouts) if layout.id == rule.layout_id)
+        combo.current(selected_index)
+        # На Windows ttk очищает readonly-поле при первой отрисовке нового Toplevel.
+        dialog.after_idle(lambda: (combo.current(selected_index), combo.set(layouts[selected_index].name)))
 
         def save() -> None:
             layout = layouts[combo.current()]
