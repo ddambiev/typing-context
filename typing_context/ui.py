@@ -78,6 +78,11 @@ class App(tk.Tk):
         self.layout_var = tk.StringVar()
         self.status_var = tk.StringVar(value="Отслеживание запущено")
         self._build(platform_warning)
+        self.update_idletasks()
+        minimum_width = max(650, self.winfo_reqwidth())
+        minimum_height = max(650, self.winfo_reqheight())
+        self.minsize(minimum_width, minimum_height)
+        self.geometry(f"{max(minimum_width, self.winfo_width())}x{max(minimum_height, self.winfo_height())}")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.tray.start()
         if self.autocorrect_var.get():
