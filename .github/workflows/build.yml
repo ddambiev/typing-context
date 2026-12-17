@@ -3,6 +3,7 @@ name: Tests and builds
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -66,3 +67,20 @@ jobs:
             dist/TypingContext-Setup-*.exe
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: typing-context-windows
+          path: dist
+      - name: Publish release and Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/TypingContext.exe dist/TypingContext-Setup-*.exe --generate-notes --verify-tag

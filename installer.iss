@@ -1,5 +1,5 @@
 #define MyAppName "TypingContext"
-#define MyAppVersion "0.6.0"
+#define MyAppVersion "0.7.0"
 #define MyAppPublisher "TypingContext"
 #define MyAppExeName "TypingContext.exe"
 
@@ -12,8 +12,10 @@ DefaultDirName={localappdata}\Programs\TypingContext
 DefaultGroupName=TypingContext
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+CloseApplications=yes
+RestartApplications=no
 OutputDir=dist
-OutputBaseFilename=TypingContext-Setup-0.6.0
+OutputBaseFilename=TypingContext-Setup-0.7.0
 SetupIconFile=assets\typing_context.ico
 UninstallDisplayIcon={app}\TypingContext.exe
 Compression=lzma2

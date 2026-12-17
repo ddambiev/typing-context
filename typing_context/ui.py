@@ -4,9 +4,12 @@ import os
 import subprocess
 import sys
 import time
+import threading
+import webbrowser
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from . import __version__
 from .autocorrect import AutoCorrector
 from .autostart import set_autostart
 from .dictionary_editor import DictionaryEditor
@@ -16,6 +19,7 @@ from .journal import JournalWindow
 from .service import MonitorService, Snapshot
 from .theme import ThemeManager
 from .tray import TrayIcon
+from .updates import Release, download_installer, latest_release, version_number
 
 
 class Toast(tk.Toplevel):
@@ -50,6 +54,7 @@ class App(tk.Tk):
         self.corrector = corrector
         self.tray = tray
         self._transient_until = 0.0
+        self._update_checking = False
         self.title("TypingContext")
         from PIL import ImageTk
         self.app_icon = ImageTk.PhotoImage(create_app_image(64), master=self)
@@ -80,6 +85,7 @@ class App(tk.Tk):
         self.service.start()
         self.refresh_hotkey_hint()
         self.after(100, self._update_snapshot)
+        self.after(2500, self.check_updates)
 
     def _build(self, platform_warning: str) -> None:
         root = ttk.Frame(self, padding=16)
@@ -144,6 +150,7 @@ class App(tk.Tk):
             variable=self.close_to_tray_var, command=self.toggle_close_to_tray,
         )
         tray_check.pack(anchor="e", pady=(3, 0))
+        ttk.Button(system_options, text="Обновления", command=lambda: self.check_updates(True)).pack(side="right", padx=(0, 8))
         ttk.Button(system_options, text="Настроить клавиши", command=self.open_hotkey_editor).pack(side="right", padx=(0, 18))
         ttk.Checkbutton(
             system_options, text="Запускать при входе в систему",
@@ -341,6 +348,68 @@ class App(tk.Tk):
         self.update_theme_icon()
         label = {"system": "системная", "light": "светлая", "dark": "тёмная"}[preference]
         self.set_status(f"Тема: {label}")
+
+    def check_updates(self, manual: bool = False) -> None:
+        if self._update_checking:
+            return
+        self._update_checking = True
+        self.set_status("Проверка обновлений…")
+
+        def worker() -> None:
+            try:
+                release = latest_release()
+                newer = version_number(release.version) > version_number(__version__)
+                self.after(0, lambda: self._update_check_finished(release, newer, manual))
+            except Exception as error:
+                self.after(0, lambda error=str(error): self._update_check_failed(error, manual))
+
+        threading.Thread(target=worker, name="update-check", daemon=True).start()
+
+    def _update_check_finished(self, release: Release, newer: bool, manual: bool) -> None:
+        self._update_checking = False
+        if not newer:
+            self.set_status(f"Установлена актуальная версия {__version__}")
+            if manual:
+                messagebox.showinfo("Обновления", f"У вас актуальная версия {__version__}.", parent=self)
+            return
+        if not messagebox.askyesno(
+            "Доступно обновление",
+            f"Доступна версия {release.version} (установлена {__version__}).\n\nСкачать обновление?",
+            parent=self,
+        ):
+            self.set_status(f"Доступна версия {release.version}")
+            return
+        if sys.platform != "win32":
+            webbrowser.open(release.page_url)
+            self.set_status("Страница новой версии открыта в браузере")
+            return
+        self.set_status(f"Загрузка TypingContext {release.version}…")
+
+        def worker() -> None:
+            try:
+                installer = download_installer(release)
+                self.after(0, lambda: self._offer_install(release, installer))
+            except Exception as error:
+                self.after(0, lambda error=str(error): self._update_check_failed(error, True))
+
+        threading.Thread(target=worker, name="update-download", daemon=True).start()
+
+    def _offer_install(self, release: Release, installer) -> None:
+        if messagebox.askyesno(
+            "Установка обновления",
+            f"TypingContext {release.version} загружен.\n\nУстановить сейчас? Приложение будет закрыто.",
+            parent=self,
+        ):
+            subprocess.Popen([str(installer), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"])
+            self.quit_app()
+        else:
+            self.set_status(f"Установщик сохранён: {installer}")
+
+    def _update_check_failed(self, error: str, manual: bool) -> None:
+        self._update_checking = False
+        self.set_status("Не удалось проверить обновления")
+        if manual:
+            messagebox.showerror("Обновления", f"Не удалось получить обновление:\n{error}", parent=self)
 
     def enable_initial_autocorrect(self) -> None:
         if not self.corrector.set_enabled(True):
