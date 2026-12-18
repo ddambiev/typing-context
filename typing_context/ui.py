@@ -13,6 +13,7 @@ from . import __release_date__, __version__
 from .autocorrect import AutoCorrector
 from .autostart import set_autostart
 from .dictionary_editor import DictionaryEditor
+from .exclusions_editor import ExclusionsEditor
 from .hotkey_editor import HotkeyEditor
 from .icon import create_app_image
 from .journal import JournalWindow
@@ -68,6 +69,7 @@ class App(tk.Tk):
         self.dictionary_editor: DictionaryEditor | None = None
         self.journal_window: JournalWindow | None = None
         self.hotkey_editor: HotkeyEditor | None = None
+        self.exclusions_editor: ExclusionsEditor | None = None
         self.theme = ThemeManager(self, service.store.settings.theme)
         self.hotkey_hint_var = tk.StringVar()
         self.theme_icon = None
@@ -147,8 +149,12 @@ class App(tk.Tk):
             correction_options, textvariable=self.hotkey_hint_var,
             variable=self.autocorrect_var, command=self.toggle_autocorrect,
         ).pack(side="left")
-        ttk.Button(correction_options, text="Редактор словаря", command=self.open_dictionary_editor).pack(side="right")
-        ttk.Button(correction_options, text="Журнал замен", command=self.open_journal).pack(side="right", padx=(0, 8))
+        ttk.Button(correction_options, text="Пауза 10 мин", command=self.toggle_autocorrect_pause).pack(side="right")
+        correction_tools = ttk.Frame(footer)
+        correction_tools.pack(fill="x", pady=(4, 0))
+        ttk.Button(correction_tools, text="Редактор словаря", command=self.open_dictionary_editor).pack(side="right")
+        ttk.Button(correction_tools, text="Журнал замен", command=self.open_journal).pack(side="right", padx=(0, 8))
+        ttk.Button(correction_tools, text="Исключения", command=self.open_exclusions_editor).pack(side="right", padx=(0, 8))
         system_options = ttk.Frame(footer)
         system_options.pack(fill="x", pady=(4, 0))
         right_options = ttk.Frame(system_options)
@@ -307,7 +313,7 @@ class App(tk.Tk):
     def refresh_hotkey_hint(self) -> None:
         self.hotkey_hint_var.set(
             f"Автокоррекция · {self.corrector.correct_hotkey.label} — исправить · "
-            f"{self.corrector.undo_hotkey.label} — отменить"
+            f"{self.corrector.undo_hotkey.label} — отменить · {self.corrector.pause_hotkey.label} — пауза"
         )
 
     def open_hotkey_editor(self) -> None:
@@ -329,6 +335,13 @@ class App(tk.Tk):
             self.dictionary_editor.focus_set()
             return
         self.dictionary_editor = DictionaryEditor(self)
+
+    def open_exclusions_editor(self) -> None:
+        if self.exclusions_editor and self.exclusions_editor.winfo_exists():
+            self.exclusions_editor.lift()
+            self.exclusions_editor.focus_set()
+            return
+        self.exclusions_editor = ExclusionsEditor(self)
 
     def open_dictionary(self) -> None:
         path = self.service.store.dictionary_path
@@ -456,6 +469,12 @@ class App(tk.Tk):
         enabled = self.autocorrect_var.get()
         if not self.corrector.set_enabled(enabled):
             self.autocorrect_var.set(False)
+
+    def toggle_autocorrect_pause(self) -> None:
+        self.corrector.toggle_pause()
+
+    def pause_from_tray(self) -> None:
+        self.after(0, self.toggle_autocorrect_pause)
 
     def toggle_autostart(self) -> None:
         enabled = self.autostart_var.get()

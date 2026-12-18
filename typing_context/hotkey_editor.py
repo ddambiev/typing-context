@@ -11,14 +11,15 @@ class HotkeyEditor(tk.Toplevel):
         super().__init__(app)
         self.app = app
         self.title("Горячие клавиши — TypingContext")
-        self.geometry("510x310")
+        self.geometry("510x350")
         self.resizable(False, False)
         self.transient(app)
         self.values = {
             "correct": app.corrector.correct_hotkey.text,
             "undo": app.corrector.undo_hotkey.text,
+            "pause": app.corrector.pause_hotkey.text,
         }
-        self.labels = {"correct": tk.StringVar(), "undo": tk.StringVar()}
+        self.labels = {target: tk.StringVar() for target in self.values}
         self.status_var = tk.StringVar(value="Обычной букве требуется Ctrl, Alt или Shift")
         self.capture_target = ""
         self.pressed_modifiers: set[str] = set()
@@ -31,7 +32,11 @@ class HotkeyEditor(tk.Toplevel):
             root, text="Нажмите «Изменить», затем желаемое сочетание. Esc отменяет ввод.",
             style="Secondary.TLabel", wraplength=460,
         ).pack(anchor="w", pady=(4, 16))
-        for target, title in (("correct", "Исправить последнее слово"), ("undo", "Отменить последнюю замену")):
+        for target, title in (
+            ("correct", "Исправить последнее слово"),
+            ("undo", "Отменить последнюю замену"),
+            ("pause", "Пауза / возобновление на 10 минут"),
+        ):
             row = ttk.Frame(root)
             row.pack(fill="x", pady=5)
             ttk.Label(row, text=title, width=230).pack(side="left")
@@ -102,13 +107,13 @@ class HotkeyEditor(tk.Toplevel):
         return None
 
     def defaults(self) -> None:
-        self.values = {"correct": "f8", "undo": "shift+f8"}
+        self.values = {"correct": "f8", "undo": "shift+f8", "pause": "f9"}
         self._update_labels()
         self.status_var.set("Восстановлены стандартные сочетания")
 
     def save(self) -> None:
         try:
-            self.app.corrector.update_hotkeys(self.values["correct"], self.values["undo"])
+            self.app.corrector.update_hotkeys(self.values["correct"], self.values["undo"], self.values["pause"])
         except (ValueError, OSError) as error:
             messagebox.showerror("Горячие клавиши", str(error), parent=self)
             return

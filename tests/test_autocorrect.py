@@ -230,6 +230,44 @@ class DictionaryTests(unittest.TestCase):
             corrector = AutoCorrector(FakeAdapter(), store, lambda: None, lambda text: None)
             with self.assertRaises(ValueError):
                 corrector.update_hotkeys("ctrl+f9", "ctrl+f9")
+            with self.assertRaises(ValueError):
+                corrector.update_hotkeys("f8", "shift+f8", "f8")
+
+    def test_pause_hotkey_suspends_and_resumes_correction(self):
+        from pynput.keyboard import Key, KeyCode
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / "settings.json")
+            corrector = AutoCorrector(FakeAdapter(), store, lambda: ("editor", ""), lambda text: None)
+            corrector._controller = FakeController()
+            corrector._on_press(Key.f9)
+            self.assertTrue(corrector.paused)
+            corrector.buffer = "ghbdt"
+            corrector._on_press(KeyCode.from_char("n"))
+            self.assertEqual(corrector.history, [])
+            corrector._on_press(Key.f9)
+            self.assertFalse(corrector.paused)
+            corrector._last_context = ("editor", "")
+            corrector.buffer = "ghbdt"
+            corrector._on_press(KeyCode.from_char("n"))
+            self.assertEqual(corrector.history[0].replacement, "привет")
+
+    def test_excluded_application_blocks_automatic_and_manual_correction(self):
+        from pynput.keyboard import Key, KeyCode
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / "settings.json")
+            context = [r"c:\tools\editor.exe"]
+            store.settings.excluded_apps = [r"C:\Tools\Editor.exe".casefold()]
+            corrector = AutoCorrector(FakeAdapter(), store, lambda: (context[0], ""), lambda text: None)
+            corrector._controller = FakeController()
+            corrector.buffer = "ghbdt"
+            corrector._on_press(KeyCode.from_char("n"))
+            corrector._on_press(Key.f8)
+            self.assertEqual(corrector.history, [])
+            context[0] = r"C:\Tools\Other.exe"
+            corrector._last_context = (context[0], "")
+            corrector.buffer = "ghbdt"
+            corrector._on_press(KeyCode.from_char("n"))
+            self.assertEqual(corrector.history[0].replacement, "привет")
 
     def test_control_character_is_normalized_to_letter(self):
         from pynput.keyboard import KeyCode
@@ -260,12 +298,16 @@ class DictionaryTests(unittest.TestCase):
             store.settings.notification_timeout_seconds = 0
             store.settings.autocorrect = True
             store.settings.autostart = True
+            store.settings.pause_hotkey = "ctrl+f9"
+            store.settings.excluded_apps = [r"C:\Tools\Editor.exe".casefold()]
             store.save()
             loaded = Store(path)
             self.assertTrue(loaded.settings.autocorrect)
             self.assertTrue(loaded.settings.autostart)
             self.assertTrue(loaded.settings.close_to_tray)
             self.assertEqual(loaded.settings.notification_timeout_seconds, 0)
+            self.assertEqual(loaded.settings.pause_hotkey, "ctrl+f9")
+            self.assertEqual(loaded.settings.excluded_apps, [r"c:\tools\editor.exe"])
 
     def test_close_stops_and_joins_keyboard_listener(self):
         with tempfile.TemporaryDirectory() as directory:

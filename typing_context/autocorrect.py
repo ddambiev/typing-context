@@ -52,6 +52,8 @@ class AutoCorrector:
         self._undo_deadline = 0.0
         self.correct_hotkey = self._valid_hotkey(store.settings.correct_hotkey, "f8")
         self.undo_hotkey = self._valid_hotkey(store.settings.undo_hotkey, "shift+f8")
+        self.pause_hotkey = self._valid_hotkey(store.settings.pause_hotkey, "f9")
+        self._pause_until = 0.0
 
     @staticmethod
     def _valid_hotkey(value: str, fallback: str) -> Hotkey:
@@ -63,6 +65,27 @@ class AutoCorrector:
     @property
     def running(self) -> bool:
         return bool(self._listener and self._listener.running)
+
+    @property
+    def paused(self) -> bool:
+        return time.monotonic() < self._pause_until
+
+    def toggle_pause(self, minutes: int = 10) -> bool:
+        self._pause_until = 0.0 if self.paused else time.monotonic() + minutes * 60
+        self.buffer = ""
+        self.on_status(
+            f"Автокоррекция приостановлена на {minutes} минут · {self.pause_hotkey.label} — возобновить"
+            if self.paused else "Автокоррекция возобновлена"
+        )
+        return self.paused
+
+    def is_excluded(self, context: tuple[str, str] | None) -> bool:
+        if not context:
+            return False
+        app_id = context[0].casefold()
+        app_name = app_id.replace("\\", "/").rsplit("/", 1)[-1]
+        excluded = {item.casefold() for item in self.store.settings.excluded_apps}
+        return app_id in excluded or app_name in excluded
 
     def set_enabled(self, enabled: bool) -> bool:
         if enabled:
@@ -126,14 +149,28 @@ class AutoCorrector:
             self._alt = True
             return
         modifiers = {name for name, active in (("ctrl", self._ctrl), ("alt", self._alt), ("shift", self._shift)) if active}
+        if self.pause_hotkey.matches(key, modifiers):
+            self.toggle_pause()
+            return
+        if self.paused:
+            self.buffer = ""
+            return
+        context = self.context_key()
+        excluded = self.is_excluded(context)
         if self.undo_hotkey.matches(key, modifiers):
-            if self.history and self.request_undo(self.history[-1].id):
+            if not excluded and self.history and self.request_undo(self.history[-1].id):
                 self.perform_pending_undo()
             return
         if self.correct_hotkey.matches(key, modifiers):
-            self.correct_last_word(manual=True)
+            if excluded:
+                self.on_status("Автокоррекция отключена для этого приложения")
+            else:
+                self.correct_last_word(manual=True)
             return
         if self._ctrl or self._alt:
+            self.buffer = ""
+            return
+        if excluded:
             self.buffer = ""
             return
         if time.monotonic() < self._suppress_until:
@@ -145,7 +182,6 @@ class AutoCorrector:
             elif key not in (Key.shift, Key.shift_l, Key.shift_r, Key.caps_lock):
                 self.buffer = ""
             return
-        context = self.context_key()
         if context is None:
             self.buffer = ""
             self._last_context = None
@@ -212,15 +248,17 @@ class AutoCorrector:
                 self._suppress_until = time.monotonic() + 0.15
                 self._replacing = False
 
-    def update_hotkeys(self, correct: str, undo: str) -> None:
+    def update_hotkeys(self, correct: str, undo: str, pause: str | None = None) -> None:
         correct_key, undo_key = Hotkey.parse(correct), Hotkey.parse(undo)
-        if correct_key == undo_key:
-            raise ValueError("Для исправления и отмены нужны разные сочетания")
+        pause_key = Hotkey.parse(pause) if pause is not None else self.pause_hotkey
+        if len({correct_key, undo_key, pause_key}) != 3:
+            raise ValueError("Для исправления, отмены и паузы нужны разные сочетания")
         self.store.settings.correct_hotkey = correct_key.text
         self.store.settings.undo_hotkey = undo_key.text
+        self.store.settings.pause_hotkey = pause_key.text
         self.store.save()
-        self.correct_hotkey, self.undo_hotkey = correct_key, undo_key
-        self.on_status(f"Сочетания сохранены: {correct_key.label} и {undo_key.label}")
+        self.correct_hotkey, self.undo_hotkey, self.pause_hotkey = correct_key, undo_key, pause_key
+        self.on_status(f"Сочетания сохранены: {correct_key.label}, {undo_key.label} и {pause_key.label}")
 
     def request_undo(self, record_id: int) -> bool:
         if not self.history or self.history[-1].id != record_id or self.history[-1].undone:

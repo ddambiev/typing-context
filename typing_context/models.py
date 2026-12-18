@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 Scope = Literal["app", "window"]
@@ -68,6 +68,8 @@ class Settings:
     close_to_tray: bool = True
     correct_hotkey: str = "f8"
     undo_hotkey: str = "shift+f8"
+    pause_hotkey: str = "f9"
+    excluded_apps: list[str] = field(default_factory=list)
     theme: str = "system"
 
     @classmethod
@@ -81,6 +83,12 @@ class Settings:
         theme = data.get("theme", "system")
         if theme not in ("system", "light", "dark"):
             theme = "system"
+        excluded = data.get("excluded_apps", [])
+        if not isinstance(excluded, list):
+            excluded = []
+        excluded_apps = list(dict.fromkeys(
+            item.strip().casefold() for item in excluded if isinstance(item, str) and item.strip()
+        ))[:200]
         return cls(
             monitoring=bool(data.get("monitoring", True)),
             notifications=bool(data.get("notifications", True)),
@@ -91,5 +99,7 @@ class Settings:
             close_to_tray=bool(data.get("close_to_tray", True)),
             correct_hotkey=str(data.get("correct_hotkey", "f8")),
             undo_hotkey=str(data.get("undo_hotkey", "shift+f8")),
+            pause_hotkey=str(data.get("pause_hotkey", "f9")),
+            excluded_apps=excluded_apps,
             theme=theme,
         )

@@ -28,7 +28,10 @@ def main() -> int:
         lambda: app.correction_context(),
         lambda text: app.set_status(text),
     )
-    tray = TrayIcon(lambda: app.show_from_tray(), lambda: app.quit_from_tray(), lambda text: app.set_status(text))
+    tray = TrayIcon(
+        lambda: app.show_from_tray(), lambda: app.quit_from_tray(), lambda text: app.set_status(text),
+        on_pause=lambda: app.pause_from_tray(),
+    )
     app = App(service, corrector, tray, adapter.warning)
     app.mainloop()
     return 0

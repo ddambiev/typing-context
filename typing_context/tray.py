@@ -8,10 +8,14 @@ from .icon import create_app_image
 
 
 class TrayIcon:
-    def __init__(self, on_show: Callable, on_exit: Callable, on_status: Callable[[str], None]):
+    def __init__(
+        self, on_show: Callable, on_exit: Callable, on_status: Callable[[str], None],
+        on_pause: Callable | None = None,
+    ):
         self.on_show = on_show
         self.on_exit = on_exit
         self.on_status = on_status
+        self.on_pause = on_pause
         self.icon = None
         self._thread: threading.Thread | None = None
 
@@ -31,6 +35,7 @@ class TrayIcon:
         image = create_app_image(64)
         menu = pystray.Menu(
             pystray.MenuItem("Открыть TypingContext", lambda: self.on_show(), default=True),
+            pystray.MenuItem("Автокоррекция: пауза / продолжить", lambda: self.on_pause and self.on_pause()),
             pystray.MenuItem("Выход", lambda: self.on_exit()),
         )
         self.icon = pystray.Icon("TypingContext", image, "TypingContext", menu)

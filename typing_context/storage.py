@@ -74,6 +74,8 @@ class Store:
                 "close_to_tray": self.settings.close_to_tray,
                 "correct_hotkey": self.settings.correct_hotkey,
                 "undo_hotkey": self.settings.undo_hotkey,
+                "pause_hotkey": self.settings.pause_hotkey,
+                "excluded_apps": self.settings.excluded_apps,
                 "theme": self.settings.theme,
             },
             "rules": [rule.to_dict() for rule in self.rules.values()],
