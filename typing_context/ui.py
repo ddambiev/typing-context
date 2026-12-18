@@ -157,21 +157,12 @@ class App(tk.Tk):
         ttk.Button(correction_tools, text="Исключения", command=self.open_exclusions_editor).pack(side="right", padx=(0, 8))
         system_options = ttk.Frame(footer)
         system_options.pack(fill="x", pady=(4, 0))
-        right_options = ttk.Frame(system_options)
-        right_options.pack(side="right")
-        tray_check = ttk.Checkbutton(
-            right_options, text="Сворачивать в трей",
-            variable=self.close_to_tray_var, command=self.toggle_close_to_tray,
-        )
-        tray_check.pack(anchor="e", pady=(3, 0))
         ttk.Button(system_options, text="Обновления", command=lambda: self.check_updates(True)).pack(side="right", padx=(0, 8))
         ttk.Button(system_options, text="Настроить клавиши", command=self.open_hotkey_editor).pack(side="right", padx=(0, 18))
         ttk.Checkbutton(
             system_options, text="Запускать при входе в систему",
             variable=self.autostart_var, command=self.toggle_autostart,
         ).pack(side="left")
-        if not self.tray.available:
-            tray_check.state(["disabled"])
         notification_options = ttk.Frame(footer)
         notification_options.pack(fill="x")
         ttk.Checkbutton(
@@ -186,6 +177,13 @@ class App(tk.Tk):
         timeout_input.pack(side="left")
         timeout_input.bind("<Return>", lambda _event: self.save_notification_timeout())
         timeout_input.bind("<FocusOut>", lambda _event: self.save_notification_timeout())
+        tray_check = ttk.Checkbutton(
+            system_options, text="Сворачивать в трей",
+            variable=self.close_to_tray_var, command=self.toggle_close_to_tray,
+        )
+        tray_check.pack(side="left", padx=(18, 0))
+        if not self.tray.available:
+            tray_check.state(["disabled"])
         ttk.Label(footer, textvariable=self.status_var, style="Secondary.TLabel", wraplength=700).pack(anchor="w", pady=(5, 0))
         if platform_warning:
             ttk.Label(footer, text=platform_warning, style="Warning.TLabel", wraplength=700).pack(anchor="w", pady=(3, 0))

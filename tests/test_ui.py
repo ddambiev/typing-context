@@ -73,5 +73,38 @@ class LayoutDialogTests(unittest.TestCase):
             self.assertEqual(combo.current(), 0)
 
 
+@unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
+class HotkeyDialogTests(unittest.TestCase):
+    def test_current_hotkeys_and_edit_buttons_fit_inside_dialog(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from typing_context.hotkey_editor import HotkeyEditor
+        from typing_context.hotkeys import Hotkey
+
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        corrector = SimpleNamespace(
+            correct_hotkey=Hotkey.parse("f8"),
+            undo_hotkey=Hotkey.parse("shift+f8"),
+            pause_hotkey=Hotkey.parse("f9"),
+        )
+        root.corrector = corrector
+        root.hotkey_editor = None
+        editor = HotkeyEditor(root)
+        self.addCleanup(editor.destroy)
+        editor.deiconify()
+        editor.update()
+
+        self.assertEqual(editor.labels["correct"].get(), "F8")
+        self.assertEqual(editor.labels["undo"].get(), "Shift + F8")
+        self.assertEqual(editor.labels["pause"].get(), "F9")
+        buttons = [button for row in editor.winfo_children()[0].winfo_children() if isinstance(row, ttk.Frame)
+                   for button in row.winfo_children() if isinstance(button, ttk.Button) and button.cget("text") == "Изменить"]
+        self.assertEqual(len(buttons), 3)
+        for button in buttons:
+            self.assertTrue(button.winfo_ismapped())
+            self.assertLessEqual(button.winfo_rootx() + button.winfo_width(), editor.winfo_rootx() + editor.winfo_width())
+
+
 if __name__ == "__main__":
     unittest.main()

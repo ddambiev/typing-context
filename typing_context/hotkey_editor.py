@@ -39,8 +39,8 @@ class HotkeyEditor(tk.Toplevel):
         ):
             row = ttk.Frame(root)
             row.pack(fill="x", pady=5)
-            ttk.Label(row, text=title, width=230).pack(side="left")
-            ttk.Label(row, textvariable=self.labels[target], width=150, anchor="center").pack(side="left")
+            ttk.Label(row, text=title).pack(side="left", fill="x", expand=True)
+            ttk.Label(row, textvariable=self.labels[target], width=18, anchor="center").pack(side="left", padx=8)
             ttk.Button(row, text="Изменить", command=lambda item=target: self.start_capture(item)).pack(side="right")
         ttk.Label(root, textvariable=self.status_var, style="Secondary.TLabel", wraplength=460).pack(anchor="w", pady=(12, 16))
         buttons = ttk.Frame(root)
