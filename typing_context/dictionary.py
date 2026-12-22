@@ -12,7 +12,7 @@ EN_RU = dict(zip(
 ))
 RU_EN = {value: key for key, value in EN_RU.items()}
 
-DICTIONARY_VERSION = 2
+DICTIONARY_VERSION = 3
 RUSSIAN_ADDITIONS_V2 = frozenset(
     "слова откорректировал откорректировало автоматом чём проблема".split()
 )
@@ -69,6 +69,11 @@ size width height centre center row column book music film movie photo photograp
 order delivery trip road car school university teacher student lesson education health doctor hospital sport food water tea coffee
 breakfast lunch dinner
 """.split())
+
+SHORT_RUSSIAN_DEFAULTS = frozenset(word for word in RUSSIAN_WORDS if len(word) <= 2)
+SHORT_ENGLISH_DEFAULTS = frozenset(word for word in ENGLISH_WORDS if len(word) <= 2)
+RUSSIAN_WORDS = RUSSIAN_WORDS - SHORT_RUSSIAN_DEFAULTS
+ENGLISH_WORDS = ENGLISH_WORDS - SHORT_ENGLISH_DEFAULTS
 
 
 def translate_layout(text: str, target: str) -> str:
@@ -136,7 +141,11 @@ class Dictionary:
             if not isinstance(version, int) or isinstance(version, bool):
                 version = 1
             if version < DICTIONARY_VERSION:
-                russian |= RUSSIAN_ADDITIONS_V2
+                if version < 2:
+                    russian |= RUSSIAN_ADDITIONS_V2
+                if version < 3:
+                    russian -= SHORT_RUSSIAN_DEFAULTS
+                    english -= SHORT_ENGLISH_DEFAULTS
                 self._write(russian, english)
                 mtime = self.path.stat().st_mtime_ns
             self._mtime_ns = mtime

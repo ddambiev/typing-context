@@ -1,5 +1,5 @@
 #define MyAppName "TypingContext"
-#define MyAppVersion "0.9.2"
+#define MyAppVersion "0.9.3"
 #define MyAppPublisher "TypingContext"
 #define MyAppExeName "TypingContext.exe"
 
@@ -15,7 +15,7 @@ PrivilegesRequired=lowest
 CloseApplications=yes
 RestartApplications=no
 OutputDir=dist
-OutputBaseFilename=TypingContext-Setup-0.9.2
+OutputBaseFilename=TypingContext-Setup-0.9.3
 SetupIconFile=assets\typing_context.ico
 UninstallDisplayIcon={app}\TypingContext.exe
 Compression=lzma2

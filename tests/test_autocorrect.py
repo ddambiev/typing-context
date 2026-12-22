@@ -49,12 +49,17 @@ class DictionaryTests(unittest.TestCase):
 
     def test_short_and_unknown_words_are_not_changed(self):
         self.assertIsNone(correction_for("gh"))
+        self.assertIsNone(correction_for("yt"))
         self.assertIsNone(correction_for("qwertyuiop"))
 
-    def test_reported_words_and_short_prepositions_are_corrected(self):
+    def test_default_dictionaries_have_no_one_or_two_letter_words(self):
+        self.assertTrue(all(len(word) > 2 for word in Dictionary().russian))
+        self.assertTrue(all(len(word) > 2 for word in Dictionary().english))
+
+    def test_reported_words_are_corrected(self):
         expected = {
             "ghbdtn": "привет", "lj,hsq": "добрый", "ltym": "день", "djn": "вот",
-            "'nb": "эти", "ckjdf": "слова", "yt": "не", "jnrjhhtrnbhjdfkj": "откорректировало",
+            "'nb": "эти", "ckjdf": "слова", "jnrjhhtrnbhjdfkj": "откорректировало",
             "fdnjvfnjv": "автоматом", "x`v": "чём", "ghj,ktvf": "проблема",
         }
         for mistyped, word in expected.items():
@@ -69,7 +74,7 @@ class DictionaryTests(unittest.TestCase):
             self.assertIn("своё", dictionary.russian)
             self.assertIn("проблема", dictionary.russian)
             self.assertNotIn("привет", dictionary.russian)
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 2)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 3)
             dictionary.russian.remove("проблема")
             dictionary.save(dictionary.russian, dictionary.english)
             dictionary.reload(force=True)
@@ -127,6 +132,16 @@ class DictionaryTests(unittest.TestCase):
                 raise NameError("UI is not ready")
             corrector = AutoCorrector(FakeAdapter(), store, not_ready, lambda text: None)
             self.assertIsNone(corrector._last_context)
+
+    def test_migration_removes_default_short_words_but_preserves_custom_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dictionary.json"
+            path.write_text(json.dumps({
+                "version": 2, "ru": ["не", "своё", "кот"], "en": ["is", "custom", "ox"],
+            }), encoding="utf-8")
+            dictionary = Dictionary(path)
+            self.assertEqual(dictionary.russian, {"своё", "кот"})
+            self.assertEqual(dictionary.english, {"custom", "ox"})
 
     def test_replacement_erases_original_and_switches_layout(self):
         with tempfile.TemporaryDirectory() as directory:
