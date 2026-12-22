@@ -13,8 +13,8 @@ LEGACY_APP_ID = "local.layoutkeeper"
 
 def launch_command() -> list[str]:
     if getattr(sys, "frozen", False):
-        return [sys.executable]
-    return [sys.executable, str(Path(__file__).resolve().parent.parent / "run.py")]
+        return [sys.executable, "--minimized"]
+    return [sys.executable, str(Path(__file__).resolve().parent.parent / "run.py"), "--minimized"]
 
 
 def set_autostart(enabled: bool) -> None:

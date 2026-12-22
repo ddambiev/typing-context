@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import messagebox
 
 from .autocorrect import AutoCorrector
+from .autostart import set_autostart
 from .platforms import create_adapter
 from .service import MonitorService
 from .storage import Store
@@ -22,6 +24,11 @@ def main() -> int:
         return 1
     root.destroy()
     store = Store()
+    if store.settings.autostart:
+        try:
+            set_autostart(True)  # Обновляет команду старых версий, добавляя --minimized.
+        except OSError:
+            pass  # Не мешаем запуску, если система запретила изменение автозагрузки.
     service = MonitorService(adapter, store, lambda event, snapshot: app.handle_event(event, snapshot))
     corrector = AutoCorrector(
         adapter, store,
@@ -33,5 +40,7 @@ def main() -> int:
         on_pause=lambda: app.pause_from_tray(),
     )
     app = App(service, corrector, tray, adapter.warning)
+    if "--minimized" in sys.argv and tray.icon:
+        app.withdraw()
     app.mainloop()
     return 0

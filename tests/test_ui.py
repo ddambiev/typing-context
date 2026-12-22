@@ -73,6 +73,20 @@ class LayoutDialogTests(unittest.TestCase):
             self.assertEqual(combo.current(), 0)
 
 
+@unittest.skipUnless(sys.platform == "win32", "Проверка Tk-стилей предназначена для Windows")
+class ThemeTests(unittest.TestCase):
+    def test_spinbox_has_contrasting_dark_theme_colors(self):
+        import tkinter as tk
+        from typing_context.theme import PALETTES, ThemeManager
+
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        theme = ThemeManager(root, "dark")
+        palette = PALETTES["dark"]
+        self.assertEqual(theme.style.lookup("TSpinbox", "fieldbackground"), palette["surface"])
+        self.assertEqual(theme.style.lookup("TSpinbox", "foreground"), palette["text"])
+
+
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
 class HotkeyDialogTests(unittest.TestCase):
     def test_current_hotkeys_and_edit_buttons_fit_inside_dialog(self):

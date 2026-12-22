@@ -63,6 +63,10 @@ class ThemeManager:
         self.style.configure("TButton", background=p["surface"], foreground=p["text"], bordercolor=p["border"], padding=5)
         self.style.map("TButton", background=[("active", p["selected"]), ("pressed", p["selected"])])
         self.style.configure("TEntry", fieldbackground=p["surface"], foreground=p["text"], bordercolor=p["border"])
+        self.style.configure(
+            "TSpinbox", fieldbackground=p["surface"], foreground=p["text"],
+            background=p["surface"], arrowcolor=p["text"], bordercolor=p["border"],
+        )
         self.style.configure("TCombobox", fieldbackground=p["surface"], background=p["surface"], foreground=p["text"], arrowcolor=p["text"])
         self.style.map("TCombobox", fieldbackground=[("readonly", p["surface"])], foreground=[("readonly", p["text"])])
         self.style.configure(
