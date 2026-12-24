@@ -58,6 +58,7 @@ class LayoutDialogTests(unittest.TestCase):
             self.addCleanup(app.quit_app)
             app.check_updates = lambda: None
             self.assertEqual([app.notebook.tab(tab, "text") for tab in app.notebook.tabs()], ["Раскладка", "макро +"])
+            self.assertEqual([app.macro_workspace.tab(tab, "text") for tab in app.macro_workspace.tabs()], ["Макросы", "Подмена клавиш"])
             app.refresh_rules()
             app.tree.see(rule.rule_id)
             app.update()
@@ -86,6 +87,8 @@ class ThemeTests(unittest.TestCase):
         palette = PALETTES["dark"]
         self.assertEqual(theme.style.lookup("TSpinbox", "fieldbackground"), palette["surface"])
         self.assertEqual(theme.style.lookup("TSpinbox", "foreground"), palette["text"])
+        self.assertEqual(theme.style.lookup("TNotebook.Tab", "foreground", ("selected",)), palette["selected_text"])
+        self.assertEqual(theme.style.lookup("TNotebook.Tab", "background", ("selected",)), palette["selected"])
 
 
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
@@ -105,6 +108,33 @@ class MacroActionDialogTests(unittest.TestCase):
         self.assertEqual(dialog.result.type, "type_text")
         self.assertEqual(dialog.result.text, "Проверка")
         self.assertEqual(dialog.result.delay_ms, 250)
+
+
+@unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
+class RemapDialogTests(unittest.TestCase):
+    def test_macro_remap_rule_is_created(self):
+        import tkinter as tk
+        from typing_context.macro import Macro
+        from typing_context.remap import RemapRule, ALT
+        from typing_context.remap_panel import RuleDialog
+
+        class Engine:
+            suspended = False
+
+            def set_suspended(self, value):
+                self.suspended = value
+
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        rule = RemapRule(trigger_vk=ord("K"), trigger_mods=ALT, action_kind="key")
+        macro = Macro("Проверка")
+        dialog = RuleDialog(root, rule, Engine(), [macro])
+        dialog.kind.set("Макрос")
+        dialog.build_param()
+        dialog.macro_choice.set(macro.name)
+        dialog.save()
+        self.assertTrue(dialog.result)
+        self.assertEqual((rule.action_kind, rule.macro_id), ("macro", macro.id))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")

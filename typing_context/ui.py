@@ -19,6 +19,8 @@ from .icon import create_app_image
 from .journal import JournalWindow
 from .macro import MacroEngine
 from .macro_panel import MacroPanel
+from .remap import RemapEngine, RemapStore
+from .remap_panel import RemapPanel
 from .service import MonitorService, Snapshot
 from .theme import ThemeManager
 from .tray import TrayIcon
@@ -85,6 +87,15 @@ class App(tk.Tk):
             ),
         )
         self.macro_panel: MacroPanel | None = None
+        self.remap_store = RemapStore(service.store.path.with_name("remaps.json"))
+        self.remap_engine = RemapEngine(
+            lambda: self.remap_store.rules,
+            lambda: self.macro_engine.store.settings.target_window,
+            service.adapter,
+        )
+        self.remap_engine.set_macro_trigger(
+            lambda macro_id: self.after(0, lambda: self.macro_panel.play_macro_by_id(macro_id) if self.macro_panel else None)
+        )
         self.autocorrect_var = tk.BooleanVar(value=service.store.settings.autocorrect)
         self.autostart_var = tk.BooleanVar(value=service.store.settings.autostart)
         self.close_to_tray_var = tk.BooleanVar(value=service.store.settings.close_to_tray)
@@ -104,6 +115,10 @@ class App(tk.Tk):
             self.after(0, self.enable_initial_autocorrect)
         self.service.start()
         self.macro_engine.start()
+        if self.remap_store.active and sys.platform == "win32":
+            self.remap_engine.set_active(True)
+            self.remap_panel.active_var.set(True)
+            self.remap_panel.update_master_text()
         self.refresh_hotkey_hint()
         self.after(100, self._update_snapshot)
         self.after(2500, self.check_updates)
@@ -157,8 +172,17 @@ class App(tk.Tk):
         self.tree.bind("<Double-1>", self.edit_rule)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="left", fill="y")
-        self.macro_panel = MacroPanel(macro_tab, self, self.macro_engine)
+        self.macro_workspace = ttk.Notebook(macro_tab)
+        self.macro_workspace.pack(fill="both", expand=True)
+        macro_page = ttk.Frame(self.macro_workspace)
+        remap_page = ttk.Frame(self.macro_workspace)
+        self.macro_workspace.add(macro_page, text="Макросы")
+        self.macro_workspace.add(remap_page, text="Подмена клавиш")
+        self.macro_panel = MacroPanel(macro_page, self, self.macro_engine)
         self.macro_panel.pack(fill="both", expand=True)
+        self.remap_panel = RemapPanel(remap_page, self, self.remap_engine, self.remap_store)
+        self.remap_panel.pack(fill="both", expand=True)
+        self.macro_workspace.bind("<<NotebookTabChanged>>", lambda event: self.remap_panel.refresh(), add="+")
         self.refresh_rules()
 
         footer = ttk.Frame(self, padding=(16, 8, 16, 14))
@@ -544,6 +568,7 @@ class App(tk.Tk):
         self.after(0, self.quit_app)
 
     def quit_app(self) -> None:
+        self.remap_engine.close()
         self.macro_engine.close()
         self.corrector.close()
         self.service.close()

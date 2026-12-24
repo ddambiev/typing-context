@@ -70,6 +70,16 @@ class ThemeManager:
         self.style.configure("TCombobox", fieldbackground=p["surface"], background=p["surface"], foreground=p["text"], arrowcolor=p["text"])
         self.style.map("TCombobox", fieldbackground=[("readonly", p["surface"])], foreground=[("readonly", p["text"])])
         self.style.configure(
+            "TNotebook", background=p["background"], bordercolor=p["border"],
+        )
+        self.style.configure(
+            "TNotebook.Tab", background=p["surface"], foreground=p["text"], padding=(12, 6),
+        )
+        self.style.map(
+            "TNotebook.Tab", background=[("selected", p["selected"]), ("active", p["selected"])],
+            foreground=[("selected", p["selected_text"]), ("active", p["text"])],
+        )
+        self.style.configure(
             "Treeview", background=p["surface"], fieldbackground=p["surface"],
             foreground=p["text"], bordercolor=p["border"],
         )

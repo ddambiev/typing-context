@@ -238,12 +238,12 @@ class MacroPanel(ttk.Frame):
         self.record_key = tk.StringVar(value=settings.record_hotkey)
         self.play_key = tk.StringVar(value=settings.play_hotkey)
         self.stop_key = tk.StringVar(value=settings.stop_hotkey)
-        for row, (label, var) in enumerate((
+        for column, (label, var) in enumerate((
             ("Запись", self.record_key), ("Выполнить", self.play_key), ("Стоп", self.stop_key),
         )):
-            ttk.Label(hotkeys, text=label).grid(row=row, column=0, sticky="w")
-            ttk.Entry(hotkeys, textvariable=var, width=22).grid(row=row, column=1, padx=5)
-        ttk.Button(hotkeys, text="Сохранить клавиши", command=self.save_hotkeys).grid(row=0, column=2, rowspan=3, padx=5)
+            ttk.Label(hotkeys, text=label).grid(row=0, column=column * 2, sticky="w")
+            ttk.Entry(hotkeys, textvariable=var, width=19).grid(row=0, column=column * 2 + 1, padx=(4, 10))
+        ttk.Button(hotkeys, text="Сохранить", command=self.save_hotkeys).grid(row=0, column=6, padx=5)
 
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", pady=(6, 0))
@@ -485,11 +485,15 @@ class MacroPanel(ttk.Frame):
         self.save_options()
         self.apply_macro_options()
         self.engine.start_recording()
+        if hasattr(self.app, "remap_engine"):
+            self.app.remap_engine.set_suspended(True)
         self.status_var.set("Идёт запись. Переключитесь в рабочее окно; окно TypingContext не записывается.")
         self.update_buttons()
 
     def finish_recording(self) -> None:
         actions = self.engine.stop_recording()
+        if hasattr(self.app, "remap_engine"):
+            self.app.remap_engine.set_suspended(False)
         self.update_buttons()
         if not actions:
             self.status_var.set("Запись остановлена, действий нет")
@@ -510,8 +514,13 @@ class MacroPanel(ttk.Frame):
         self.refresh_actions()
         self.status_var.set(f"В макрос добавлено действий: {len(actions)}")
 
-    def play_macro(self, from_hotkey: bool = False) -> None:
-        macro = self.current_macro()
+    def play_macro_by_id(self, macro_id: str) -> None:
+        macro = next((item for item in self.store.macros if item.id == macro_id), None)
+        if macro:
+            self.play_macro(macro=macro)
+
+    def play_macro(self, from_hotkey: bool = False, macro=None) -> None:
+        macro = macro or self.current_macro()
         self.apply_macro_options()
         self.save_options()
         if macro is None or not macro.actions or self.engine.busy:
@@ -530,6 +539,8 @@ class MacroPanel(ttk.Frame):
             self.app.iconify()
             self._restore_after_play = True
             time.sleep(0.3)
+        if hasattr(self.app, "remap_engine"):
+            self.app.remap_engine.set_suspended(True)
         self.engine.play(macro)
         self.status_var.set(f"Выполняется «{macro.name}»…{note}")
         self.update_buttons()
@@ -540,6 +551,8 @@ class MacroPanel(ttk.Frame):
         self.engine.stop_playback()
 
     def finish_playback(self, stopped: bool) -> None:
+        if hasattr(self.app, "remap_engine"):
+            self.app.remap_engine.set_suspended(False)
         if self._restore_after_play:
             self.app.deiconify()
             self.app.lift()
