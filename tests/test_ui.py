@@ -57,6 +57,7 @@ class LayoutDialogTests(unittest.TestCase):
             app = App(service, corrector, Tray())
             self.addCleanup(app.quit_app)
             app.check_updates = lambda: None
+            self.assertEqual([app.notebook.tab(tab, "text") for tab in app.notebook.tabs()], ["Раскладка", "макро +"])
             app.refresh_rules()
             app.tree.see(rule.rule_id)
             app.update()
@@ -85,6 +86,25 @@ class ThemeTests(unittest.TestCase):
         palette = PALETTES["dark"]
         self.assertEqual(theme.style.lookup("TSpinbox", "fieldbackground"), palette["surface"])
         self.assertEqual(theme.style.lookup("TSpinbox", "foreground"), palette["text"])
+
+
+@unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
+class MacroActionDialogTests(unittest.TestCase):
+    def test_action_is_created_with_valid_parameters(self):
+        import tkinter as tk
+        from typing_context.macro_panel import ActionDialog
+
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        dialog = ActionDialog(root)
+        dialog.vars["type"].set("Ввод текста")
+        dialog.build_fields()
+        dialog.vars["text"].set("Проверка")
+        dialog.vars["delay_ms"].set("250")
+        dialog.save()
+        self.assertEqual(dialog.result.type, "type_text")
+        self.assertEqual(dialog.result.text, "Проверка")
+        self.assertEqual(dialog.result.delay_ms, 250)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")

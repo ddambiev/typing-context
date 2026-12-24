@@ -17,6 +17,8 @@ from .exclusions_editor import ExclusionsEditor
 from .hotkey_editor import HotkeyEditor
 from .icon import create_app_image
 from .journal import JournalWindow
+from .macro import MacroEngine
+from .macro_panel import MacroPanel
 from .service import MonitorService, Snapshot
 from .theme import ThemeManager
 from .tray import TrayIcon
@@ -76,6 +78,13 @@ class App(tk.Tk):
         self.monitoring_var = tk.BooleanVar(value=service.store.settings.monitoring)
         self.notifications_var = tk.BooleanVar(value=service.store.settings.notifications)
         self.notification_timeout_var = tk.StringVar(value=str(service.store.settings.notification_timeout_seconds))
+        self.macro_engine = MacroEngine(
+            service.store.path.with_name("macros.json"), service.adapter,
+            self.is_macro_ui_focused, lambda event, payload: (
+                self.macro_panel.handle_engine_event(event, payload) if self.macro_panel else None
+            ),
+        )
+        self.macro_panel: MacroPanel | None = None
         self.autocorrect_var = tk.BooleanVar(value=service.store.settings.autocorrect)
         self.autostart_var = tk.BooleanVar(value=service.store.settings.autostart)
         self.close_to_tray_var = tk.BooleanVar(value=service.store.settings.close_to_tray)
@@ -94,6 +103,7 @@ class App(tk.Tk):
         if self.autocorrect_var.get():
             self.after(0, self.enable_initial_autocorrect)
         self.service.start()
+        self.macro_engine.start()
         self.refresh_hotkey_hint()
         self.after(100, self._update_snapshot)
         self.after(2500, self.check_updates)
@@ -111,8 +121,15 @@ class App(tk.Tk):
             command=lambda: self.service.set_monitoring(self.monitoring_var.get()),
         ).pack(side="right")
 
-        current = ttk.LabelFrame(root, text="Последнее активное окно", padding=12)
-        current.pack(fill="x", pady=(16, 10))
+        self.notebook = ttk.Notebook(root)
+        self.notebook.pack(fill="both", expand=True, pady=(10, 0))
+        layout_tab = ttk.Frame(self.notebook, padding=(0, 4))
+        macro_tab = ttk.Frame(self.notebook)
+        self.notebook.add(layout_tab, text="Раскладка")
+        self.notebook.add(macro_tab, text="макро +")
+
+        current = ttk.LabelFrame(layout_tab, text="Последнее активное окно", padding=12)
+        current.pack(fill="x", pady=(4, 10))
         ttk.Label(current, textvariable=self.app_var, font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
         ttk.Label(current, textvariable=self.window_var, wraplength=690).pack(anchor="w", pady=(3, 6))
         ttk.Label(current, textvariable=self.layout_var).pack(anchor="w")
@@ -121,23 +138,27 @@ class App(tk.Tk):
         ttk.Button(actions, text="Запомнить для окна", command=lambda: self.save_rule("window")).pack(side="left")
         ttk.Button(actions, text="Запомнить для приложения", command=lambda: self.save_rule("app")).pack(side="left", padx=8)
 
-        rules_header = ttk.Frame(root)
+        rules_header = ttk.Frame(layout_tab)
         rules_header.pack(fill="x", pady=(8, 6))
         ttk.Label(rules_header, text="Сохранённые правила", font=("TkDefaultFont", 11, "bold")).pack(side="left")
         ttk.Button(rules_header, text="Удалить выбранное", command=self.delete_rule).pack(side="right")
+        table_holder = ttk.Frame(layout_tab)
+        table_holder.pack(fill="both", expand=True)
         columns = ("scope", "app", "window", "layout")
-        self.tree = ttk.Treeview(root, columns=columns, show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(table_holder, columns=columns, show="headings", selectmode="browse")
         for key, title, width in (
             ("scope", "Область", 100), ("app", "Приложение", 150),
             ("window", "Окно", 245), ("layout", "Раскладка", 165),
         ):
             self.tree.heading(key, text=title)
             self.tree.column(key, width=width, anchor="w")
-        scroll = ttk.Scrollbar(root, orient="vertical", command=self.tree.yview)
+        scroll = ttk.Scrollbar(table_holder, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.bind("<Double-1>", self.edit_rule)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="left", fill="y")
+        self.macro_panel = MacroPanel(macro_tab, self, self.macro_engine)
+        self.macro_panel.pack(fill="both", expand=True)
         self.refresh_rules()
 
         footer = ttk.Frame(self, padding=(16, 8, 16, 14))
@@ -302,8 +323,11 @@ class App(tk.Tk):
         for rule_id in self.tree.selection():
             self.service.delete_rule(rule_id)
 
+    def is_macro_ui_focused(self) -> bool:
+        return self.focus_displayof() is not None
+
     def correction_context(self):
-        if self.focus_displayof() is not None:
+        if self.macro_engine.busy or self.focus_displayof() is not None:
             return None  # Не исправлять ввод внутри настроек и редактора словаря.
         snapshot = self.service.snapshot
         return snapshot.context.key if snapshot.context else None
@@ -520,6 +544,7 @@ class App(tk.Tk):
         self.after(0, self.quit_app)
 
     def quit_app(self) -> None:
+        self.macro_engine.close()
         self.corrector.close()
         self.service.close()
         self.tray.close()

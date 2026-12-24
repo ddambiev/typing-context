@@ -1,4 +1,4 @@
 """Per-window keyboard layout keeper."""
 
-__version__ = "0.9.3"
-__release_date__ = "22.12.2026"
+__version__ = "1.0.0"
+__release_date__ = "24.12.2026"

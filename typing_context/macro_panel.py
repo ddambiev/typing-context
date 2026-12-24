@@ -1,0 +1,549 @@
+from __future__ import annotations
+
+import time
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+from .macro import ACTION_LABELS, BUTTONS, Macro, MacroAction
+from .hotkeys import Hotkey
+
+ALL_WINDOWS = "Все окна"
+LABEL_TO_TYPE = {value: key for key, value in ACTION_LABELS.items()}
+
+
+class ActionDialog(tk.Toplevel):
+    def __init__(self, parent, action: MacroAction | None = None):
+        super().__init__(parent)
+        self.result: MacroAction | None = None
+        self.title("Действие макроса")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.action = MacroAction(**vars(action)) if action else MacroAction()
+        self.vars = {
+            "type": tk.StringVar(value=self.action.label),
+            "delay_ms": tk.StringVar(value=str(self.action.delay_ms)),
+            "key": tk.StringVar(value=self.action.key),
+            "button": tk.StringVar(value=self.action.button),
+            "x": tk.StringVar(value=str(self.action.x)),
+            "y": tk.StringVar(value=str(self.action.y)),
+            "wheel": tk.StringVar(value=str(self.action.wheel)),
+            "text": tk.StringVar(value=self.action.text),
+            "color": tk.StringVar(value=self.action.color),
+            "tolerance": tk.StringVar(value=str(self.action.tolerance)),
+            "timeout_ms": tk.StringVar(value=str(self.action.timeout_ms)),
+            "wait_mode": tk.StringVar(value=self.action.wait_mode),
+            "on_timeout": tk.StringVar(value=self.action.on_timeout),
+        }
+        root = ttk.Frame(self, padding=16)
+        root.pack(fill="both", expand=True)
+        ttk.Label(root, text="Тип действия").grid(row=0, column=0, sticky="w", pady=3)
+        combo = ttk.Combobox(
+            root, textvariable=self.vars["type"], values=list(ACTION_LABELS.values()),
+            state="readonly", width=32,
+        )
+        combo.grid(row=0, column=1, sticky="ew", pady=3)
+        combo.bind("<<ComboboxSelected>>", lambda event: self.build_fields())
+        self.form = ttk.Frame(root)
+        self.form.grid(row=1, column=0, columnspan=2, sticky="ew")
+        buttons = ttk.Frame(root)
+        buttons.grid(row=2, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(buttons, text="Сохранить", command=self.save).pack(side="right")
+        ttk.Button(buttons, text="Отмена", command=self.destroy).pack(side="right", padx=(0, 8))
+        self.build_fields()
+        self.grab_set()
+
+    def build_fields(self) -> None:
+        for child in self.form.winfo_children():
+            child.destroy()
+        kind = LABEL_TO_TYPE[self.vars["type"].get()]
+        fields = []
+        if kind in ("key_press", "key_release", "key_click"):
+            fields = [("Клавиша (например a, f1, space)", "key")]
+        elif kind in ("mouse_move", "mouse_click"):
+            fields = [("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
+        elif kind in ("mouse_press", "mouse_release"):
+            fields = [("Кнопка мыши", "button"), ("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
+        elif kind == "mouse_wheel":
+            fields = [("Шаг (положительный — вверх)", "wheel")]
+        elif kind == "type_text":
+            fields = [("Текст", "text")]
+        elif kind == "wait_color":
+            fields = [
+                ("X (−1 = курсор)", "x"), ("Y", "y"), ("Цвет #RRGGBB", "color"),
+                ("Допуск 0–255", "tolerance"), ("Таймаут, мс", "timeout_ms"),
+                ("Условие", "wait_mode"), ("По таймауту", "on_timeout"),
+            ]
+        fields.append(("Задержка перед действием, мс", "delay_ms"))
+        for row, (label, name) in enumerate(fields):
+            ttk.Label(self.form, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 8))
+            if name == "button":
+                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=BUTTONS, state="readonly", width=27)
+            elif name == "wait_mode":
+                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=("match", "differ"), state="readonly", width=27)
+            elif name == "on_timeout":
+                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=("continue", "stop"), state="readonly", width=27)
+            else:
+                widget = ttk.Entry(self.form, textvariable=self.vars[name], width=30)
+            widget.grid(row=row, column=1, sticky="ew", pady=3)
+        next_row = len(fields)
+        if kind in ("mouse_move", "mouse_click", "mouse_press", "mouse_release", "wait_color"):
+            ttk.Button(self.form, text="Координаты текущего курсора", command=self.use_cursor).grid(
+                row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2)
+            )
+            next_row += 1
+        if kind == "wait_color":
+            ttk.Button(self.form, text="Цвет под курсором", command=self.capture_color).grid(
+                row=next_row, column=0, columnspan=2, sticky="w", pady=2
+            )
+        self.form.columnconfigure(1, weight=1)
+
+    def use_cursor(self) -> None:
+        from pynput.mouse import Controller
+        self.vars["x"].set(str(Controller().position[0]))
+        self.vars["y"].set(str(Controller().position[1]))
+
+    def capture_color(self) -> None:
+        from pynput.mouse import Controller
+        from PIL import ImageGrab
+        x, y = Controller().position
+        rgb = ImageGrab.grab(bbox=(x, y, x + 1, y + 1)).convert("RGB").getpixel((0, 0))
+        self.vars["x"].set(str(x))
+        self.vars["y"].set(str(y))
+        self.vars["color"].set(f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+
+    def save(self) -> None:
+        kind = LABEL_TO_TYPE[self.vars["type"].get()]
+        try:
+            values = {name: var.get() for name, var in self.vars.items() if name != "type"}
+            ints = ("delay_ms", "x", "y", "wheel", "tolerance", "timeout_ms")
+            for name in ints:
+                values[name] = int(values[name])
+            if not 0 <= values["delay_ms"] <= 3600000 or not 0 <= values["timeout_ms"] <= 3600000:
+                raise ValueError("Задержки должны быть от 0 до 3600000 мс")
+            if not 0 <= values["tolerance"] <= 255:
+                raise ValueError("Допуск цвета должен быть от 0 до 255")
+            color = values["color"].lstrip("#")
+            if len(color) != 6 or any(char not in "0123456789abcdefABCDEF" for char in color):
+                raise ValueError("Цвет укажите в формате #RRGGBB")
+            values["color"] = "#" + color.upper()
+            if kind in ("key_press", "key_release", "key_click") and not values["key"].strip():
+                raise ValueError("Укажите клавишу")
+        except (ValueError, TypeError) as error:
+            messagebox.showerror("Действие макроса", str(error), parent=self)
+            return
+        self.result = MacroAction(type=kind, **values)
+        self.destroy()
+
+
+class MacroPanel(ttk.Frame):
+    def __init__(self, master, app, engine):
+        super().__init__(master, padding=10)
+        self.app = app
+        self.engine = engine
+        self.store = engine.store
+        self._selected_id = self.store.macros[0].id
+        self._loading = False
+        self._restore_after_play = False
+
+        top = ttk.Frame(self)
+        top.pack(fill="x", pady=(0, 6))
+        self.macro_box = ttk.Combobox(top, state="readonly", width=28)
+        self.macro_box.pack(side="left", fill="x", expand=True)
+        self.macro_box.bind("<<ComboboxSelected>>", self.select_macro)
+        for text, command in (
+            ("Новый", self.new_macro), ("Дублировать", self.duplicate_macro),
+            ("Переименовать", self.rename_macro), ("Удалить", self.delete_macro),
+        ):
+            ttk.Button(top, text=text, command=command).pack(side="left", padx=(4, 0))
+
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        left = ttk.Frame(body)
+        left.pack(side="left", fill="both", expand=True)
+        right = ttk.Frame(body, padding=(8, 0, 0, 0))
+        right.pack(side="right", fill="y")
+
+        columns = ("number", "type", "details", "delay")
+        self.tree = ttk.Treeview(left, columns=columns, show="headings", selectmode="extended")
+        for key, title, width in (
+            ("number", "#", 38), ("type", "Действие", 160), ("details", "Параметры", 320), ("delay", "мс", 58),
+        ):
+            self.tree.heading(key, text=title)
+            self.tree.column(key, width=width, anchor="w")
+        scroll = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="left", fill="y")
+        self.tree.bind("<Double-1>", lambda event: self.edit_action())
+
+        add_row = ttk.Frame(left)
+        add_row.pack(fill="x", pady=(6, 0))
+        self.add_type = tk.StringVar(value=ACTION_LABELS["delay"])
+        ttk.Combobox(add_row, textvariable=self.add_type, values=list(ACTION_LABELS.values()), state="readonly").pack(
+            side="left", fill="x", expand=True
+        )
+        ttk.Button(add_row, text="Добавить…", command=self.add_action).pack(side="left", padx=(5, 0))
+
+        repeat = ttk.LabelFrame(right, text="Повторение", padding=6)
+        repeat.pack(fill="x")
+        self.repeat_var = tk.StringVar(value="1")
+        self.speed_var = tk.StringVar(value="1.0")
+        self.between_var = tk.StringVar(value="0")
+        for row, (label, var, kwargs) in enumerate((
+            ("Повторы (0 = ∞)", self.repeat_var, {"from_": 0, "to": 1000000}),
+            ("Скорость ×", self.speed_var, {"from_": 0.1, "to": 10, "increment": 0.25}),
+            ("Пауза, мс", self.between_var, {"from_": 0, "to": 3600000}),
+        )):
+            ttk.Label(repeat, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            spin = ttk.Spinbox(repeat, textvariable=var, width=8, command=self.apply_macro_options, **kwargs)
+            spin.grid(row=row, column=1, padx=(6, 0), pady=2)
+            spin.bind("<FocusOut>", lambda event: self.apply_macro_options())
+
+        rows = ttk.LabelFrame(right, text="Строки", padding=4)
+        rows.pack(fill="x", pady=(6, 0))
+        for index, (text, command) in enumerate((
+            ("Изменить", self.edit_action), ("Дублировать", self.duplicate_row),
+            ("Удалить", self.delete_rows), ("↑", lambda: self.move_row(-1)), ("↓", lambda: self.move_row(1)),
+        )):
+            ttk.Button(rows, text=text, command=command).grid(row=index // 2, column=index % 2, sticky="ew", padx=2, pady=2)
+        rows.columnconfigure(0, weight=1)
+        rows.columnconfigure(1, weight=1)
+
+        recording = ttk.LabelFrame(right, text="Запись и окно", padding=6)
+        recording.pack(fill="x", pady=(6, 0))
+        settings = self.store.settings
+        self.moves_var = tk.BooleanVar(value=settings.record_moves)
+        ttk.Checkbutton(recording, text="Движения мыши", variable=self.moves_var, command=self.save_options).pack(anchor="w")
+        self.delay_mode = tk.StringVar(value="Фикс." if settings.record_delay_ms else "Реальные")
+        delay_combo = ttk.Combobox(recording, textvariable=self.delay_mode, values=("Реальные", "Фикс."), state="readonly", width=10)
+        delay_combo.pack(anchor="w", pady=2)
+        delay_combo.bind("<<ComboboxSelected>>", lambda event: self.save_options())
+        self.fixed_delay = tk.StringVar(value=str(settings.record_delay_ms or 100))
+        ttk.Entry(recording, textvariable=self.fixed_delay, width=8).pack(anchor="w")
+        ttk.Label(recording, text="мс при режиме «Фикс.»", style="Secondary.TLabel").pack(anchor="w")
+        self.minimize_var = tk.BooleanVar(value=settings.minimize_on_play)
+        ttk.Checkbutton(recording, text="Сворачивать при запуске", variable=self.minimize_var, command=self.save_options).pack(anchor="w", pady=(4, 0))
+
+        target_row = ttk.Frame(self)
+        target_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(target_row, text="Окно:").pack(side="left")
+        self.target_box = ttk.Combobox(target_row, state="readonly")
+        self.target_box.pack(side="left", fill="x", expand=True, padx=5)
+        self.target_box.bind("<<ComboboxSelected>>", self.save_target)
+        ttk.Button(target_row, text="⟳", command=self.refresh_window_targets).pack(side="left")
+        self.refresh_window_targets()
+
+        hotkeys = ttk.LabelFrame(self, text="Глобальные клавиши", padding=5)
+        hotkeys.pack(fill="x", pady=(5, 0))
+        self.record_key = tk.StringVar(value=settings.record_hotkey)
+        self.play_key = tk.StringVar(value=settings.play_hotkey)
+        self.stop_key = tk.StringVar(value=settings.stop_hotkey)
+        for row, (label, var) in enumerate((
+            ("Запись", self.record_key), ("Выполнить", self.play_key), ("Стоп", self.stop_key),
+        )):
+            ttk.Label(hotkeys, text=label).grid(row=row, column=0, sticky="w")
+            ttk.Entry(hotkeys, textvariable=var, width=22).grid(row=row, column=1, padx=5)
+        ttk.Button(hotkeys, text="Сохранить клавиши", command=self.save_hotkeys).grid(row=0, column=2, rowspan=3, padx=5)
+
+        bottom = ttk.Frame(self)
+        bottom.pack(fill="x", pady=(6, 0))
+        self.record_button = ttk.Button(bottom, command=self.toggle_recording)
+        self.play_button = ttk.Button(bottom, text="▶ Выполнить", command=self.play_macro)
+        self.stop_button = ttk.Button(bottom, text="■ Стоп", command=self.stop_all)
+        self.record_button.pack(side="left")
+        self.play_button.pack(side="left", padx=5)
+        self.stop_button.pack(side="left")
+        self.status_var = tk.StringVar(value="Готово к записи")
+        ttk.Label(self, textvariable=self.status_var, style="Secondary.TLabel", wraplength=700).pack(anchor="w", pady=(4, 0))
+        self.refresh_macros()
+        self.refresh_actions()
+        self.update_buttons()
+
+    def current_macro(self) -> Macro:
+        return next((macro for macro in self.store.macros if macro.id == self._selected_id), self.store.macros[0])
+
+    def refresh_macros(self) -> None:
+        self._loading = True
+        self.macro_box.configure(values=[macro.name for macro in self.store.macros])
+        macro = self.current_macro()
+        self._selected_id = macro.id
+        self.macro_box.set(macro.name)
+        self.repeat_var.set(str(macro.repeat_count))
+        self.speed_var.set(str(macro.speed))
+        self.between_var.set(str(macro.delay_between_ms))
+        self._loading = False
+        self.refresh_actions()
+
+    def select_macro(self, event=None) -> None:
+        if self._loading or self.macro_box.current() < 0:
+            return
+        self.apply_macro_options()
+        self._selected_id = self.store.macros[self.macro_box.current()].id
+        self.refresh_macros()
+
+    def apply_macro_options(self) -> None:
+        if self._loading:
+            return
+        macro = self.current_macro()
+        try:
+            macro.repeat_count = max(0, min(1000000, int(self.repeat_var.get())))
+            macro.speed = max(0.1, min(10.0, float(self.speed_var.get())))
+            macro.delay_between_ms = max(0, int(self.between_var.get()))
+            self.store.save()
+        except (ValueError, OSError):
+            pass
+
+    def save_options(self) -> None:
+        settings = self.store.settings
+        settings.record_moves = self.moves_var.get()
+        settings.minimize_on_play = self.minimize_var.get()
+        try:
+            fixed = max(1, min(60000, int(self.fixed_delay.get())))
+        except ValueError:
+            fixed = 100
+        settings.record_delay_ms = fixed if self.delay_mode.get() == "Фикс." else 0
+        self.store.save()
+
+    def refresh_window_targets(self) -> None:
+        current = self.store.settings.target_window
+        self._targets = ["Все окна"]
+        values = [ALL_WINDOWS]
+        windows = self.engine.adapter.list_windows() if hasattr(self.engine.adapter, "list_windows") else []
+        for window in windows:
+            label = f"{window.window_title} ({window.app_name})"
+            values.append(label)
+            self._targets.append(window.app_name)
+        if current and current not in self._targets:
+            values.append(current)
+            self._targets.append(current)
+        self.target_box.configure(values=values)
+        self.target_box.set(values[self._targets.index(current)] if current in self._targets else values[0])
+
+    def save_target(self, event=None) -> None:
+        index = max(0, self.target_box.current())
+        self.store.settings.target_window = "" if index == 0 else self._targets[index]
+        self.store.save()
+
+    def save_hotkeys(self) -> None:
+        try:
+            self.engine.set_hotkeys(self.record_key.get(), self.play_key.get(), self.stop_key.get())
+            self.status_var.set("Горячие клавиши сохранены")
+        except (ValueError, OSError) as error:
+            messagebox.showerror("Макро +", str(error), parent=self)
+
+    def new_macro(self) -> None:
+        name = simpledialog.askstring("Новый макрос", "Имя макроса:", parent=self)
+        if name and name.strip():
+            macro = Macro(name.strip())
+            self.store.macros.append(macro)
+            self._selected_id = macro.id
+            self.save_store()
+            self.refresh_macros()
+
+    def duplicate_macro(self) -> None:
+        self.apply_macro_options()
+        macro = self.current_macro().copy(self.current_macro().name + " (копия)")
+        self.store.macros.append(macro)
+        self._selected_id = macro.id
+        self.save_store()
+        self.refresh_macros()
+
+    def rename_macro(self) -> None:
+        macro = self.current_macro()
+        name = simpledialog.askstring("Переименовать", "Новое имя:", initialvalue=macro.name, parent=self)
+        if name and name.strip():
+            macro.name = name.strip()
+            self.save_store()
+            self.refresh_macros()
+
+    def delete_macro(self) -> None:
+        if not messagebox.askyesno("Удалить макрос", f"Удалить «{self.current_macro().name}»?", parent=self):
+            return
+        self.store.macros = [macro for macro in self.store.macros if macro.id != self._selected_id]
+        if not self.store.macros:
+            self.store.macros.append(Macro())
+        self._selected_id = self.store.macros[0].id
+        self.save_store()
+        self.refresh_macros()
+
+    def save_store(self) -> None:
+        try:
+            self.store.save()
+        except OSError as error:
+            messagebox.showerror("Макро +", f"Не удалось сохранить макросы:\n{error}", parent=self)
+
+    def refresh_actions(self, selected: int | None = None) -> None:
+        self.tree.delete(*self.tree.get_children())
+        for index, action in enumerate(self.current_macro().actions):
+            self.tree.insert("", "end", values=(index + 1, action.label, action.describe(), action.delay_ms))
+        if selected is not None and 0 <= selected < len(self.current_macro().actions):
+            item = self.tree.get_children()[selected]
+            self.tree.selection_set(item)
+            self.tree.see(item)
+
+    def add_action(self) -> None:
+        kind = LABEL_TO_TYPE[self.add_type.get()]
+        default = MacroAction(kind, delay_ms=500 if kind == "delay" else 100)
+        dialog = ActionDialog(self.app, default)
+        self.app.wait_window(dialog)
+        if dialog.result:
+            macro = self.current_macro()
+            selected = self.tree.selection()
+            position = self.tree.index(selected[0]) + 1 if selected else len(macro.actions)
+            macro.actions.insert(position, dialog.result)
+            self.save_store()
+            self.refresh_actions(position)
+
+    def edit_action(self) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        position = self.tree.index(selected[0])
+        macro = self.current_macro()
+        dialog = ActionDialog(self.app, macro.actions[position])
+        self.app.wait_window(dialog)
+        if dialog.result:
+            macro.actions[position] = dialog.result
+            self.save_store()
+            self.refresh_actions(position)
+
+    def duplicate_row(self) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        position = self.tree.index(selected[0])
+        macro = self.current_macro()
+        macro.actions.insert(position + 1, MacroAction(**vars(macro.actions[position])))
+        self.save_store()
+        self.refresh_actions(position + 1)
+
+    def delete_rows(self) -> None:
+        positions = sorted((self.tree.index(item) for item in self.tree.selection()), reverse=True)
+        actions = self.current_macro().actions
+        for position in positions:
+            del actions[position]
+        self.save_store()
+        self.refresh_actions()
+
+    def move_row(self, offset: int) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        position = self.tree.index(selected[0])
+        target = position + offset
+        actions = self.current_macro().actions
+        if 0 <= target < len(actions):
+            actions[position], actions[target] = actions[target], actions[position]
+            self.save_store()
+            self.refresh_actions(target)
+
+    def update_buttons(self) -> None:
+        settings = self.store.settings
+        self.record_button.configure(text="■ Остановить запись" if self.engine.recording else f"● Запись ({self.key_label(settings.record_hotkey)})")
+        self.play_button.configure(text=f"▶ Выполнить ({self.key_label(settings.play_hotkey)})")
+        self.stop_button.configure(text=f"■ Стоп ({self.key_label(settings.stop_hotkey)})")
+        self.record_button.state(["disabled"] if self.engine.playing else ["!disabled"])
+        self.play_button.state(["disabled"] if self.engine.busy else ["!disabled"])
+        self.stop_button.state(["!disabled"] if self.engine.busy else ["disabled"])
+
+    @staticmethod
+    def key_label(value: str) -> str:
+        try:
+            return Hotkey.parse(value).label
+        except ValueError:
+            return value
+
+    def handle_engine_event(self, event: str, payload) -> None:
+        def apply():
+            if event == "record_toggle":
+                self.toggle_recording()
+            elif event == "play":
+                self.play_macro(from_hotkey=True)
+            elif event == "stop":
+                self.stop_all()
+            elif event == "hotkeys":
+                settings = self.store.settings
+                self.record_key.set(settings.record_hotkey)
+                self.play_key.set(settings.play_hotkey)
+                self.stop_key.set(settings.stop_hotkey)
+                self.update_buttons()
+            elif event == "action" and payload:
+                index, action = payload
+                if index < len(self.current_macro().actions):
+                    self.refresh_actions(index)
+                    self.status_var.set(f"Выполняется: {action.describe()}")
+            elif event == "finished":
+                self.finish_playback(bool(payload))
+        self.app.after(0, apply)
+
+    def toggle_recording(self) -> None:
+        if self.engine.playing:
+            return
+        if self.engine.recording:
+            self.finish_recording()
+            return
+        self.save_options()
+        self.apply_macro_options()
+        self.engine.start_recording()
+        self.status_var.set("Идёт запись. Переключитесь в рабочее окно; окно TypingContext не записывается.")
+        self.update_buttons()
+
+    def finish_recording(self) -> None:
+        actions = self.engine.stop_recording()
+        self.update_buttons()
+        if not actions:
+            self.status_var.set("Запись остановлена, действий нет")
+            return
+        replace = messagebox.askyesnocancel(
+            "Запись завершена",
+            f"Записано действий: {len(actions)}.\n\nДа — заменить действия макроса\nНет — добавить в конец\nОтмена — отменить запись",
+            parent=self,
+        )
+        if replace is True:
+            self.current_macro().actions = actions
+        elif replace is False:
+            self.current_macro().actions.extend(actions)
+        else:
+            self.status_var.set("Запись отменена")
+            return
+        self.save_store()
+        self.refresh_actions()
+        self.status_var.set(f"В макрос добавлено действий: {len(actions)}")
+
+    def play_macro(self, from_hotkey: bool = False) -> None:
+        macro = self.current_macro()
+        self.apply_macro_options()
+        self.save_options()
+        if macro is None or not macro.actions or self.engine.busy:
+            self.status_var.set("Добавьте действия в макрос перед выполнением" if not macro.actions else "Макрос уже выполняется")
+            return
+        target = self.store.settings.target_window
+        note = ""
+        if target and not self.engine.adapter.window_matches(self.engine.adapter.active_window(), target):
+            if self.engine.adapter.activate_window(target):
+                time.sleep(0.3)
+                note = " Целевое окно активировано."
+            else:
+                self.status_var.set(f"Окно «{target}» не найдено")
+                return
+        elif self.minimize_var.get():
+            self.app.iconify()
+            self._restore_after_play = True
+            time.sleep(0.3)
+        self.engine.play(macro)
+        self.status_var.set(f"Выполняется «{macro.name}»…{note}")
+        self.update_buttons()
+
+    def stop_all(self) -> None:
+        if self.engine.recording:
+            self.finish_recording()
+        self.engine.stop_playback()
+
+    def finish_playback(self, stopped: bool) -> None:
+        if self._restore_after_play:
+            self.app.deiconify()
+            self.app.lift()
+            self._restore_after_play = False
+        self.update_buttons()
+        self.refresh_actions()
+        self.status_var.set("Выполнение остановлено" if stopped else "Выполнение завершено")
