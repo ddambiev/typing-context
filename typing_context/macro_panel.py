@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
@@ -22,6 +24,54 @@ BUTTON_LABELS = {
 }
 BUTTON_VALUES = {value: key for key, value in BUTTON_LABELS.items()}
 WHEEL_CHOICES = ("Вверх", "Вниз", "Нажатие колеса (СКМ)")
+
+
+class _NativeFunctionHotkey:
+    """Регистрирует F6 и F7 через Win32 RegisterHotKey в отдельном потоке, минуя WH_KEYBOARD_LL."""
+
+    def __init__(self, on_press, on_reg):
+        self.on_press = on_press
+        self.on_reg = on_reg
+        self.thread_id = None
+        self.ready = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="macro-f6-hotkey", daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+        self.ready.wait(2)
+
+    def _run(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        self.thread_id = kernel32.GetCurrentThreadId()
+        f6 = user32.RegisterHotKey(None, 101, 0, 0x75)
+        f7 = user32.RegisterHotKey(None, 102, 0, 0x76)
+        self.on_reg(bool(f6 or f7))
+        self.ready.set()
+        msg = wintypes.MSG()
+        try:
+            while True:
+                result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+                if result <= 0:
+                    break
+                if msg.message == 0x0312 and msg.wParam in (101, 102):
+                    try:
+                        self.on_press()
+                    except Exception:
+                        pass
+        finally:
+            if f6:
+                user32.UnregisterHotKey(None, 101)
+            if f7:
+                user32.UnregisterHotKey(None, 102)
+
+    def stop(self) -> None:
+        if self.thread.is_alive() and self.thread_id:
+            import ctypes
+            ctypes.windll.user32.PostThreadMessageW(self.thread_id, 0x0012, 0, 0)
+            self.thread.join(1.5)
 
 
 class ActionDialog(tk.Toplevel):
@@ -64,6 +114,8 @@ class ActionDialog(tk.Toplevel):
         ttk.Button(buttons, text="Сохранить", command=self.save).pack(side="right")
         ttk.Button(buttons, text="Отмена", command=self.destroy).pack(side="right", padx=(0, 8))
         self._key_listener = None
+        self._native_hotkey = None
+        self._native_reg_ok = True
         self._mouse_listener = None
         self._detect_window = None
         self._capture_hint = None
@@ -90,6 +142,9 @@ class ActionDialog(tk.Toplevel):
                 pass
             self._poll_job = None
         self.stop_detect_button()
+        if self._native_hotkey is not None:
+            self._native_hotkey.stop()
+            self._native_hotkey = None
         for name in ("_key_listener", "_mouse_listener"):
             listener = getattr(self, name, None)
             if listener is not None:
@@ -102,7 +157,11 @@ class ActionDialog(tk.Toplevel):
     def _ensure_key_listener(self) -> None:
         if self._poll_job is None and not self._closed:
             self._poll_job = self.after(60, self._poll_f6)
-        if self._key_listener is not None:
+        if self._native_hotkey is not None or self._key_listener is not None:
+            return
+        if sys.platform == "win32":
+            self._native_hotkey = _NativeFunctionHotkey(self._on_native_hotkey, self._on_native_reg)
+            self._native_hotkey.start()
             return
         try:
             from pynput import keyboard
@@ -111,8 +170,23 @@ class ActionDialog(tk.Toplevel):
         except Exception:
             self._key_listener = None
 
+    def _on_native_hotkey(self) -> None:
+        self._f6_requested = True
+
+    def _on_native_reg(self, ok: bool) -> None:
+        self._native_reg_ok = ok
+        if not ok:
+            try:
+                self.after(0, self._show_hotkey_conflict)
+            except Exception:
+                pass
+
+    def _show_hotkey_conflict(self) -> None:
+        if not self._closed and self._capture_hint is not None and self._capture_hint.winfo_exists():
+            self._capture_hint.config(text="F6/F7 заняты другой программой — используйте «Захват через 3 с»", foreground="#c08000")
+
     def _local_capture_key(self, event=None):
-        if self._key_listener is None:
+        if not self._native_reg_ok:
             self.capture_cursor()
         return "break"
 
@@ -123,8 +197,7 @@ class ActionDialog(tk.Toplevel):
         if self._f6_requested:
             self._f6_requested = False
             self.capture_cursor()
-        if self._coord_active:
-            self._poll_job = self.after(60, self._poll_f6)
+        self._poll_job = self.after(60, self._poll_f6)
 
     def _on_global_key(self, key) -> None:
         from .hotkeys import key_name
