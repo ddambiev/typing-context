@@ -96,6 +96,13 @@ class LayoutDialogTests(unittest.TestCase):
             macro_panel.current_macro().actions = [MacroAction("delay", delay_ms=value) for value in (10, 20, 30, 40, 50)]
             macro_panel.refresh_actions()
             items = macro_panel.tree.get_children()
+            macro_panel.tree.selection_set((items[1], items[3]))
+            macro_panel.duplicate_row()
+            self.assertEqual([a.delay_ms for a in macro_panel.current_macro().actions], [10, 20, 20, 30, 40, 40, 50])
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [2, 5])
+            macro_panel.current_macro().actions = [MacroAction("delay", delay_ms=value) for value in (10, 20, 30, 40, 50)]
+            macro_panel.refresh_actions()
+            items = macro_panel.tree.get_children()
             macro_panel.tree.selection_set((items[1], items[2]))
             app.update()
             self.assertIn("disabled", macro_panel.edit_button.state())

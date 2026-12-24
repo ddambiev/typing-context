@@ -441,14 +441,15 @@ class MacroPanel(ttk.Frame):
             self.refresh_actions(position)
 
     def duplicate_row(self) -> None:
-        selected = self.tree.selection()
-        if not selected:
+        positions = sorted(self.tree.index(item) for item in self.tree.selection())
+        if not positions:
             return
-        position = self.tree.index(selected[0])
         macro = self.current_macro()
-        macro.actions.insert(position + 1, MacroAction(**vars(macro.actions[position])))
+        for position in reversed(positions):
+            macro.actions.insert(position + 1, MacroAction(**vars(macro.actions[position])))
+        duplicated_positions = [position + index + 1 for index, position in enumerate(positions)]
         self.save_store()
-        self.refresh_actions(position + 1)
+        self.refresh_actions(duplicated_positions)
 
     def delete_rows(self) -> None:
         positions = sorted((self.tree.index(item) for item in self.tree.selection()))
