@@ -179,7 +179,7 @@ class RemapPanel(ttk.Frame):
 
         top = ttk.Frame(self)
         top.pack(fill="x")
-        self.master_button = ttk.Checkbutton(top, textvariable=self.master_text_var, command=self.toggle_active)
+        self.master_button = ttk.Checkbutton(top, variable=self.active_var, textvariable=self.master_text_var, command=self.toggle_active)
         self.master_button.pack(side="left")
         if sys.platform != "win32":
             self.master_button.state(["disabled"])
@@ -222,11 +222,19 @@ class RemapPanel(ttk.Frame):
 
     def toggle_active(self) -> None:
         active = self.active_var.get()
-        self.engine.set_active(active)
+        try:
+            self.engine.set_active(active)
+        except RuntimeError as error:
+            self.active_var.set(False)
+            self.store.active = False
+            self.store.save()
+            self.update_master_text()
+            messagebox.showerror("Подмена клавиш", str(error), parent=self)
+            return
         self.store.active = active
         self.store.save()
         self.update_master_text()
-        self.status_var.set("Подмена включена" if active else "Подмена выключена")
+        self.status_var.set("Подмена включена, хук активен" if active else "Подмена выключена")
 
     def refresh_targets(self) -> None:
         current = self.store_target()

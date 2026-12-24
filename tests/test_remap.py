@@ -113,6 +113,15 @@ class RemapTests(unittest.TestCase):
             self.assertEqual(loaded.rules, [])
 
     @unittest.skipUnless(sys.platform == "win32", "Низкоуровневый хук проверяется на Windows")
+    def test_failed_hook_install_reverts_active_state(self):
+        engine, _, _ = self.make_engine([])
+        engine._start_hook = lambda: None
+        with self.assertRaises(RuntimeError):
+            engine.set_active(True)
+        self.assertFalse(engine.active)
+        self.assertIsNone(engine._hook_thread)
+
+    @unittest.skipUnless(sys.platform == "win32", "Низкоуровневый хук проверяется на Windows")
     def test_real_windows_hook_installs_and_removes_cleanly(self):
         engine, _, _ = self.make_engine([])
         try:

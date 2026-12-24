@@ -197,6 +197,10 @@ class RemapEngine:
         if sys.platform == "win32":
             if self.active and not self._hook_thread:
                 self._start_hook()
+                if not self._hook_handle:
+                    self.active = False
+                    self._stop_hook()
+                    raise RuntimeError("Windows не установил низкоуровневый клавиатурный хук")
             elif not self.active:
                 self._stop_hook()
 

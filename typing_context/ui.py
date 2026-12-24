@@ -116,9 +116,13 @@ class App(tk.Tk):
         self.service.start()
         self.macro_engine.start()
         if self.remap_store.active and sys.platform == "win32":
-            self.remap_engine.set_active(True)
-            self.remap_panel.active_var.set(True)
-            self.remap_panel.update_master_text()
+            try:
+                self.remap_engine.set_active(True)
+                self.remap_panel.active_var.set(True)
+                self.remap_panel.update_master_text()
+            except RuntimeError:
+                self.remap_store.active = False
+                self.remap_store.save()
         self.refresh_hotkey_hint()
         self.after(100, self._update_snapshot)
         self.after(2500, self.check_updates)
