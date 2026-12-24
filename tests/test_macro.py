@@ -110,6 +110,9 @@ class MacroTests(unittest.TestCase):
             self.assertTrue(engine._execute(MacroAction("mouse_wheel", wheel=-1, delay_ms=0), 1, FakeKeyboard(), mouse, lambda x, y: (0, 0, 0)))
             self.assertEqual(mouse.events[-1], ("scroll", 0, -1))
             self.assertIn("Button.x2", str(mouse.events[0]))
+            before = len(mouse.events)
+            self.assertTrue(engine._execute(MacroAction("mouse_double_click", button="left", delay_ms=0), 1, FakeKeyboard(), mouse, lambda x, y: (0, 0, 0)))
+            self.assertEqual(len(mouse.events) - before, 4)
 
     def test_color_wait_can_continue_or_stop(self):
         self.assertTrue(color_matches((10, 20, 30), "#0A141E", 0))

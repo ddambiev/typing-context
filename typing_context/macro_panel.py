@@ -68,7 +68,11 @@ class ActionDialog(tk.Toplevel):
         self._detect_window = None
         self._capture_hint = None
         self._coord_active = False
+        self._f6_requested = False
+        self._closed = False
+        self._poll_job = None
         self.build_fields()
+        self.bind("<F6>", lambda event: self.capture_cursor())
         self.bind("<Destroy>", self._on_destroy)
         self.grab_set()
 
@@ -76,6 +80,14 @@ class ActionDialog(tk.Toplevel):
         if event is not None and event.widget is not self:
             return
         self._coord_active = False
+        self._closed = True
+        self._f6_requested = False
+        if self._poll_job is not None:
+            try:
+                self.after_cancel(self._poll_job)
+            except Exception:
+                pass
+            self._poll_job = None
         self.stop_detect_button()
         for name in ("_key_listener", "_mouse_listener"):
             listener = getattr(self, name, None)
@@ -87,6 +99,8 @@ class ActionDialog(tk.Toplevel):
                 setattr(self, name, None)
 
     def _ensure_key_listener(self) -> None:
+        if self._poll_job is None and not self._closed:
+            self._poll_job = self.after(60, self._poll_f6)
         if self._key_listener is not None:
             return
         try:
@@ -96,13 +110,23 @@ class ActionDialog(tk.Toplevel):
         except Exception:
             self._key_listener = None
 
+    def _poll_f6(self) -> None:
+        self._poll_job = None
+        if self._closed or not self.winfo_exists():
+            return
+        if self._f6_requested:
+            self._f6_requested = False
+            self.capture_cursor()
+        if self._coord_active:
+            self._poll_job = self.after(60, self._poll_f6)
+
     def _on_global_key(self, key) -> None:
         from .hotkeys import key_name
-        if key_name(key) == "f6":
-            try:
-                self.after(0, self.capture_cursor)
-            except RuntimeError:
-                pass
+        try:
+            if key_name(key) == "f6":
+                self._f6_requested = True
+        except Exception:
+            pass
 
     def capture_cursor(self) -> None:
         if not self._coord_active or not self.winfo_exists():
@@ -164,12 +188,12 @@ class ActionDialog(tk.Toplevel):
             child.destroy()
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         fields = []
-        self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_press", "mouse_release", "wait_color")
+        self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_double_click", "mouse_press", "mouse_release", "wait_color")
         if self._coord_active:
             self._ensure_key_listener()
         if kind == "mouse_move":
             fields = [("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
-        elif kind in ("mouse_click", "mouse_press", "mouse_release"):
+        elif kind in ("mouse_click", "mouse_double_click", "mouse_press", "mouse_release"):
             fields = [("Кнопка мыши", "button"), ("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
         elif kind == "mouse_wheel":
             fields = [("Действие колеса", "wheel")]

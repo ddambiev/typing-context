@@ -21,6 +21,7 @@ ACTION_LABELS = {
     "mouse_press": "Мышь: нажать кнопку",
     "mouse_release": "Мышь: отпустить кнопку",
     "mouse_click": "Мышь: клик",
+    "mouse_double_click": "Мышь: двойной клик",
     "mouse_wheel": "Мышь: колесо",
     "type_text": "Ввод текста",
     "wait_color": "Условие: ждать цвет пикселя",
@@ -67,6 +68,8 @@ class MacroAction:
             return pos
         if self.type.startswith("mouse_") and self.type != "mouse_wheel":
             button = BUTTON_NAMES[self.button]
+            if self.type == "mouse_double_click":
+                return f"{button} ×2 {pos}"
             suffix = " ↓" if self.type == "mouse_press" else " ↑" if self.type == "mouse_release" else ""
             return f"{button}{suffix} {pos}"
         if self.type == "mouse_wheel":
@@ -425,14 +428,17 @@ class MacroEngine:
             key_ctrl.release(_key(action.key))
         elif kind == "type_text":
             key_ctrl.type(action.text)
-        elif kind in ("mouse_move", "mouse_press", "mouse_release", "mouse_click"):
+        elif kind in ("mouse_move", "mouse_press", "mouse_release", "mouse_click", "mouse_double_click"):
             if action.x >= 0 and action.y >= 0:
                 mouse_ctrl.position = (action.x, action.y)
             button = _button(action.button)
-            if kind in ("mouse_press", "mouse_click"):
-                mouse_ctrl.press(button)
-            if kind in ("mouse_release", "mouse_click"):
-                mouse_ctrl.release(button)
+            for step in range(2 if kind == "mouse_double_click" else 1):
+                if step and self._stop.wait(0.04):
+                    return False
+                if kind in ("mouse_press", "mouse_click", "mouse_double_click"):
+                    mouse_ctrl.press(button)
+                if kind in ("mouse_release", "mouse_click", "mouse_double_click"):
+                    mouse_ctrl.release(button)
         elif kind == "mouse_wheel":
             mouse_ctrl.scroll(0, action.wheel)
         elif kind == "wait_color":

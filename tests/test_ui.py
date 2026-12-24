@@ -243,6 +243,19 @@ class MacroActionDialogTests(unittest.TestCase):
             self.assertIn("X1", dialog.result.describe())
             dialog._apply_detected_button("x2")
             self.assertEqual(dialog.vars["button"].get(), BUTTON_LABELS["x2"])
+            dialog = ActionDialog(root)
+            dialog.vars["type"].set("Мышь: клик")
+            dialog.build_fields()
+            dialog.use_cursor = lambda: (dialog.vars["x"].set("321"), dialog.vars["y"].set("654"))
+            from pynput.keyboard import Key
+            dialog._on_global_key(Key.f6)
+            dialog._poll_f6()
+            self.assertEqual((dialog.vars["x"].get(), dialog.vars["y"].get()), ("321", "654"))
+            dialog.vars["type"].set("Мышь: двойной клик")
+            dialog.build_fields()
+            dialog.save()
+            self.assertEqual(dialog.result.type, "mouse_double_click")
+            self.assertIn("×2", dialog.result.describe())
         finally:
             dialog.destroy()
 
