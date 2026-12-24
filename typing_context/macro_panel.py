@@ -119,6 +119,7 @@ class ActionDialog(tk.Toplevel):
         self._mouse_listener = None
         self._detect_window = None
         self._capture_hint = None
+        self._color_hint = None
         self._coord_active = False
         self._f6_requested = False
         self._f7_requested = False
@@ -239,8 +240,8 @@ class ActionDialog(tk.Toplevel):
         except Exception as error:
             text = f"Ошибка захвата: {error}"
             color = "#c0392b"
-        if self._capture_hint is not None and self._capture_hint.winfo_exists():
-            self._capture_hint.config(text=text, foreground=color)
+        if self._color_hint is not None and self._color_hint.winfo_exists():
+            self._color_hint.config(text=text, foreground=color)
 
     def capture_delayed(self) -> None:
         if self._capture_hint is not None and self._capture_hint.winfo_exists():
@@ -293,6 +294,7 @@ class ActionDialog(tk.Toplevel):
     def build_fields(self) -> None:
         for child in self.form.winfo_children():
             child.destroy()
+        self._color_hint = None
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         fields = []
         self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_double_click", "mouse_press", "mouse_release", "wait_color")
@@ -337,7 +339,7 @@ class ActionDialog(tk.Toplevel):
             row_buttons.grid(row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2))
             ttk.Button(row_buttons, text="Координаты текущего курсора", command=self.use_cursor).pack(side="left")
             ttk.Button(row_buttons, text="Захват через 3 с", command=self.capture_delayed).pack(side="left", padx=(6, 0))
-            hint_text = "F6 — координаты, F7 — цвет и координаты под курсором (клик не нужен)" if kind == "wait_color" else "Наведите курсор на точку и нажмите F6 — клик не нужен"
+            hint_text = "F6 — захват только координат курсора (без клика)" if kind == "wait_color" else "Наведите курсор на точку и нажмите F6 — клик не нужен"
             self._capture_hint = ttk.Label(self.form, text=hint_text)
             self._capture_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
             next_row += 2
@@ -345,6 +347,8 @@ class ActionDialog(tk.Toplevel):
             ttk.Button(self.form, text="Цвет под курсором", command=self.capture_color).grid(
                 row=next_row, column=0, columnspan=2, sticky="w", pady=2
             )
+            self._color_hint = ttk.Label(self.form, text="F7 — захват цвета и координат под курсором (без клика)")
+            self._color_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
         self.form.columnconfigure(1, weight=1)
 
     def use_cursor(self) -> None:

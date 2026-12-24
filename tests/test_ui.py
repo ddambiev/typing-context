@@ -263,7 +263,8 @@ class MacroActionDialogTests(unittest.TestCase):
             dialog._on_native_hotkey(102)
             dialog._poll_f6()
             self.assertEqual((dialog.vars["x"].get(), dialog.vars["y"].get(), dialog.vars["color"].get()), ("12", "34", "#A1B2C3"))
-            self.assertIn("#A1B2C3", dialog._capture_hint.cget("text"))
+            self.assertIn("#A1B2C3", dialog._color_hint.cget("text"))
+            self.assertNotIn("#A1B2C3", dialog._capture_hint.cget("text"))
             dialog.destroy()
         finally:
             dialog.destroy()
