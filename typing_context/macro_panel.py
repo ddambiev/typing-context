@@ -188,6 +188,7 @@ class MacroPanel(ttk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="left", fill="y")
         self.tree.bind("<Double-1>", lambda event: self.edit_action())
+        self.tree.bind("<<TreeviewSelect>>", lambda event: self.update_row_buttons())
 
         add_row = ttk.Frame(left)
         add_row.pack(fill="x", pady=(6, 0))
@@ -214,11 +215,18 @@ class MacroPanel(ttk.Frame):
 
         rows = ttk.LabelFrame(right, text="Строки", padding=4)
         rows.pack(fill="x", pady=(6, 0))
+        self.edit_button = None
         for index, (text, command) in enumerate((
             ("Изменить", self.edit_action), ("Дублировать", self.duplicate_row),
             ("Удалить", self.delete_rows), ("↑", lambda: self.move_row(-1)), ("↓", lambda: self.move_row(1)),
         )):
-            ttk.Button(rows, text=text, command=command).grid(row=index // 2, column=index % 2, sticky="ew", padx=2, pady=2)
+            button = ttk.Button(rows, text=text, command=command)
+            button.grid(row=index // 2, column=index % 2, sticky="ew", padx=2, pady=2)
+            if text == "Изменить":
+                self.edit_button = button
+        ttk.Label(rows, text="Ctrl/Shift — выбор строк", style="Secondary.TLabel").grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=2, pady=(3, 0)
+        )
         rows.columnconfigure(0, weight=1)
         rows.columnconfigure(1, weight=1)
 
@@ -385,14 +393,26 @@ class MacroPanel(ttk.Frame):
         except OSError as error:
             messagebox.showerror("Макро +", f"Не удалось сохранить макросы:\n{error}", parent=self)
 
-    def refresh_actions(self, selected: int | None = None) -> None:
+    def refresh_actions(self, selected: int | list[int] | None = None) -> None:
         self.tree.delete(*self.tree.get_children())
         for index, action in enumerate(self.current_macro().actions):
             self.tree.insert("", "end", values=(index + 1, action.label, action.describe(), action.delay_ms))
-        if selected is not None and 0 <= selected < len(self.current_macro().actions):
-            item = self.tree.get_children()[selected]
-            self.tree.selection_set(item)
-            self.tree.see(item)
+        positions = [selected] if isinstance(selected, int) else selected or []
+        valid = [position for position in positions if 0 <= position < len(self.current_macro().actions)]
+        items = self.tree.get_children()
+        if valid:
+            chosen = [items[position] for position in valid]
+            self.tree.selection_set(chosen)
+            self.tree.focus(chosen[-1])
+            self.tree.see(chosen[-1])
+        self.update_row_buttons()
+
+    def update_row_buttons(self) -> None:
+        if self.edit_button is not None:
+            if len(self.tree.selection()) == 1:
+                self.edit_button.state(["!disabled"])
+            else:
+                self.edit_button.state(["disabled"])
 
     def add_action(self) -> None:
         kind = LABEL_TO_TYPE[self.add_type.get()]
@@ -409,7 +429,7 @@ class MacroPanel(ttk.Frame):
 
     def edit_action(self) -> None:
         selected = self.tree.selection()
-        if not selected:
+        if len(selected) != 1:
             return
         position = self.tree.index(selected[0])
         macro = self.current_macro()
@@ -431,24 +451,33 @@ class MacroPanel(ttk.Frame):
         self.refresh_actions(position + 1)
 
     def delete_rows(self) -> None:
-        positions = sorted((self.tree.index(item) for item in self.tree.selection()), reverse=True)
+        positions = sorted((self.tree.index(item) for item in self.tree.selection()))
+        if not positions:
+            return
+        first_deleted = positions[0]
         actions = self.current_macro().actions
-        for position in positions:
+        for position in reversed(positions):
             del actions[position]
         self.save_store()
-        self.refresh_actions()
+        next_position = min(first_deleted, len(actions) - 1) if actions else None
+        self.refresh_actions(next_position)
 
     def move_row(self, offset: int) -> None:
         selected = self.tree.selection()
-        if not selected:
+        if not selected or offset not in (-1, 1):
             return
-        position = self.tree.index(selected[0])
-        target = position + offset
         actions = self.current_macro().actions
-        if 0 <= target < len(actions):
-            actions[position], actions[target] = actions[target], actions[position]
-            self.save_store()
-            self.refresh_actions(target)
+        moving = [actions[position] for position in sorted(self.tree.index(item) for item in selected)]
+        order = reversed(moving) if offset > 0 else moving
+        for item in order:
+            current = next(index for index, action in enumerate(actions) if action is item)
+            target = current + offset
+            if 0 <= target < len(actions) and all(actions[target] is not other for other in moving):
+                actions.pop(current)
+                actions.insert(target, item)
+        new_positions = sorted(next(index for index, action in enumerate(actions) if action is item) for item in moving)
+        self.save_store()
+        self.refresh_actions(new_positions)
 
     def update_buttons(self) -> None:
         settings = self.store.settings
