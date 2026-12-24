@@ -120,6 +120,36 @@ class LayoutDialogTests(unittest.TestCase):
             selected_index = macro_panel.tree.index(selected[0])
             self.assertEqual(selected_index, 1)
             self.assertEqual(macro_panel.current_macro().actions[selected_index].delay_ms, 50)
+
+            macro_panel.current_macro().actions = [MacroAction("delay", delay_ms=value) for value in (60, 70, 80, 90)]
+            macro_panel.refresh_actions()
+            app.notebook.select(1)
+            app.macro_workspace.select(0)
+            app.update()
+            items = macro_panel.tree.get_children()
+            bboxes = [macro_panel.tree.bbox(item) for item in items]
+            start_y = bboxes[0][1] + bboxes[0][3] // 2
+            end_y = bboxes[2][1] + bboxes[2][3] // 2
+            macro_panel.begin_marquee(SimpleNamespace(x=20, y=start_y))
+            macro_panel.move_marquee(SimpleNamespace(x=180, y=end_y))
+            box = macro_panel._marquee["box"]
+            self.assertTrue(box.winfo_exists())
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [0, 1, 2])
+            macro_panel.end_marquee(SimpleNamespace(x=180, y=end_y))
+            self.assertFalse(box.winfo_exists())
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [0, 1, 2])
+
+            macro_panel.tree.focus(items[1])
+            macro_panel.tree.selection_set(items[1])
+            macro_panel._selection_anchor = 1
+            macro_panel.extend_selection(1)
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [1, 2])
+            macro_panel.extend_selection(1)
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [1, 2, 3])
+            macro_panel.extend_selection(-1)
+            self.assertEqual([macro_panel.tree.index(item) for item in macro_panel.tree.selection()], [1, 2])
+            app.notebook.select(0)
+            app.update()
             app.tree.see(rule.rule_id)
             app.update()
             _, y, _, height = app.tree.bbox(rule.rule_id, "#4")

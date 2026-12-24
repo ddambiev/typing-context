@@ -189,6 +189,15 @@ class MacroPanel(ttk.Frame):
         scroll.pack(side="left", fill="y")
         self.tree.bind("<Double-1>", lambda event: self.edit_action())
         self.tree.bind("<<TreeviewSelect>>", lambda event: self.update_row_buttons())
+        self._selection_anchor: int | None = 0
+        self._marquee = None
+        self._marquee_restore: tuple = ()
+        self.tree.bind("<Shift-Up>", lambda event: self.extend_selection(-1))
+        self.tree.bind("<Shift-Down>", lambda event: self.extend_selection(1))
+        self.tree.bind("<ButtonPress-1>", self.begin_marquee, add="+")
+        self.tree.bind("<B1-Motion>", self.move_marquee, add="+")
+        self.tree.bind("<ButtonRelease-1>", self.end_marquee, add="+")
+        self.tree.bind("<Escape>", self.cancel_marquee, add="+")
 
         add_row = ttk.Frame(left)
         add_row.pack(fill="x", pady=(6, 0))
@@ -224,7 +233,7 @@ class MacroPanel(ttk.Frame):
             button.grid(row=index // 2, column=index % 2, sticky="ew", padx=2, pady=2)
             if text == "Изменить":
                 self.edit_button = button
-        ttk.Label(rows, text="Ctrl/Shift — выбор строк", style="Secondary.TLabel").grid(
+        ttk.Label(rows, text="Ctrl/Shift или рамка — выбор строк", style="Secondary.TLabel").grid(
             row=3, column=0, columnspan=2, sticky="w", padx=2, pady=(3, 0)
         )
         rows.columnconfigure(0, weight=1)
@@ -406,6 +415,96 @@ class MacroPanel(ttk.Frame):
             self.tree.focus(chosen[-1])
             self.tree.see(chosen[-1])
         self.update_row_buttons()
+
+    def extend_selection(self, offset: int) -> str:
+        items = self.tree.get_children()
+        if not items:
+            return "break"
+        focused = self.tree.focus()
+        current = self.tree.index(focused) if focused else 0
+        target = max(0, min(len(items) - 1, current + offset))
+        if self._selection_anchor is None:
+            self._selection_anchor = current
+        start, end = sorted((self._selection_anchor, target))
+        self.tree.selection_set(items[start:end + 1])
+        self.tree.focus(items[target])
+        self.tree.see(items[target])
+        self.update_row_buttons()
+        return "break"
+
+    def _row_at_y(self, y: int) -> int | None:
+        item = self.tree.identify_row(y)
+        return self.tree.index(item) if item else None
+
+    def begin_marquee(self, event) -> None:
+        self._marquee = {"x": event.x, "y": event.y, "active": False}
+        self._marquee_restore = tuple(self.tree.selection())
+        row = self._row_at_y(event.y)
+        if row is not None:
+            self._selection_anchor = row
+
+    def move_marquee(self, event) -> None:
+        if not self._marquee:
+            return None
+        start_x, start_y = self._marquee["x"], self._marquee["y"]
+        if not self._marquee["active"] and abs(event.x - start_x) + abs(event.y - start_y) < 6:
+            return None
+        if not self._marquee["active"]:
+            box = tk.Toplevel(self)
+            box.overrideredirect(True)
+            box.attributes("-topmost", True)
+            try:
+                box.attributes("-alpha", 0.2)
+            except tk.TclError:
+                pass
+            box.configure(background="#4C8DFF")
+            box.bind("<ButtonPress-1>", lambda _event: "break")
+            self._marquee["box"] = box
+            self._marquee["active"] = True
+        x0, x1 = sorted((start_x, event.x))
+        y0, y1 = sorted((start_y, event.y))
+        self._marquee["box"].geometry(f"{max(1, x1 - x0)}x{max(1, y1 - y0)}+{self.tree.winfo_rootx() + x0}+{self.tree.winfo_rooty() + y0}")
+        self.select_vertical_range(start_y, event.y)
+        return "break"
+
+    def select_vertical_range(self, first_y: int, last_y: int) -> None:
+        top, bottom = sorted((first_y, last_y))
+        chosen = []
+        for index, item in enumerate(self.tree.get_children()):
+            box = self.tree.bbox(item)
+            if box and box[1] <= bottom and box[1] + box[3] >= top:
+                chosen.append(item)
+        if chosen:
+            self.tree.selection_set(chosen)
+            self.update_row_buttons()
+
+    def end_marquee(self, event) -> None:
+        if not self._marquee:
+            return None
+        was_active = self._marquee["active"]
+        box = self._marquee.get("box")
+        if box is not None and box.winfo_exists():
+            box.destroy()
+        self._marquee = None
+        if not was_active:
+            row = self._row_at_y(event.y)
+            if row is not None and not (event.state & 0x0004):
+                self._selection_anchor = row
+        else:
+            selected = [self.tree.index(item) for item in self.tree.selection()]
+            if selected:
+                self._selection_anchor = min(selected)
+        return None
+
+    def cancel_marquee(self, event=None) -> str:
+        if self._marquee:
+            box = self._marquee.get("box")
+            if box is not None and box.winfo_exists():
+                box.destroy()
+            self._marquee = None
+            self.tree.selection_set(self._marquee_restore)
+            self.update_row_buttons()
+        return "break"
 
     def update_row_buttons(self) -> None:
         if self.edit_button is not None:
