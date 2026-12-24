@@ -25,7 +25,77 @@ ACTION_LABELS = {
     "mouse_wheel": "Мышь: колесо",
     "type_text": "Ввод текста",
     "wait_color": "Условие: ждать цвет пикселя",
+    "if_color": "IF: цвет пикселя",
+    "branch_else": "ELSE (иначе)",
+    "branch_end": "END (конец)",
 }
+BRANCH_MARKERS = ("branch_else", "branch_end")
+
+
+def validate_branch_structure(actions):
+    """Проверяет пары IF/ELSE/END. Возвращает (ок, сообщение, индекс_ошибки)."""
+    stack = []
+    for i, action in enumerate(actions):
+        if action.type == "if_color":
+            stack.append({"index": i, "else": False})
+        elif action.type == "branch_else":
+            if not stack:
+                return False, f"ELSE без открывающего IF (строка {i + 1})", i
+            if stack[-1]["else"]:
+                return False, f"Повторный ELSE в одном блоке IF (строка {i + 1})", i
+            stack[-1]["else"] = True
+        elif action.type == "branch_end":
+            if not stack:
+                return False, f"END без открывающего IF (строка {i + 1})", i
+            stack.pop()
+    if stack:
+        first_open = stack[-1]["index"]
+        return False, f"IF без закрывающего END (открыт на строке {first_open + 1})", first_open
+    return True, "", None
+
+
+def compute_branch_targets(actions):
+    """Для валидной структуры: IF -> (индекс ELSE или None, индекс END), ELSE -> индекс END."""
+    stack = []
+    if_targets, else_to_end = {}, {}
+    for i, action in enumerate(actions):
+        if action.type == "if_color":
+            stack.append({"if": i, "else": None})
+        elif action.type == "branch_else" and stack:
+            stack[-1]["else"] = i
+        elif action.type == "branch_end" and stack:
+            frame = stack.pop()
+            if_targets[frame["if"]] = (frame["else"], i)
+            if frame["else"] is not None:
+                else_to_end[frame["else"]] = i
+    return if_targets, else_to_end
+
+
+def compute_branch_labels(actions):
+    """Подписи колонки «Вариант» для каждой строки (вложенность через /)."""
+    labels, stack = [], []
+    def outer() -> str:
+        return "/".join(item["active"] for item in stack) or "—"
+    for action in actions:
+        if action.type == "if_color":
+            labels.append(outer())
+            t = action.branch_true.strip() or "A"
+            f = action.branch_false.strip() or "B"
+            stack.append({"t": t, "f": f, "active": t})
+        elif action.type == "branch_else":
+            if stack:
+                stack[-1]["active"] = stack[-1]["f"]
+            saved = stack.pop() if stack else None
+            labels.append(outer())
+            if saved is not None:
+                stack.append(saved)
+        elif action.type == "branch_end":
+            if stack:
+                stack.pop()
+            labels.append(outer())
+        else:
+            labels.append(outer())
+    return labels
 BUTTONS = ("left", "middle", "right", "x1", "x2")
 BUTTON_NAMES = {"left": "ЛКМ", "middle": "СКМ", "right": "ПКМ", "x1": "X1 (кн. 4)", "x2": "X2 (кн. 5)"}
 
@@ -45,6 +115,8 @@ class MacroAction:
     timeout_ms: int = 10000
     wait_mode: str = "match"
     on_timeout: str = "continue"
+    branch_true: str = "A"
+    branch_false: str = "B"
 
     def __post_init__(self):
         if self.type not in ACTION_LABELS:
@@ -64,6 +136,12 @@ class MacroAction:
             suffix = {"key_press": " ↓", "key_release": " ↑", "key_click": ""}[self.type]
             return self.key + suffix
         pos = "текущая позиция" if (self.x == -1 and self.y == -1) else f"({self.x}, {self.y})"
+        if self.type == "if_color":
+            return f"{pos} {self.color} ±{self.tolerance} → {self.branch_true}/{self.branch_false}"
+        if self.type == "branch_else":
+            return "ветка «иначе»"
+        if self.type == "branch_end":
+            return "конец блока IF"
         if self.type == "mouse_move":
             return pos
         if self.type.startswith("mouse_") and self.type != "mouse_wheel":
@@ -376,6 +454,9 @@ class MacroEngine:
     def play(self, macro: Macro, keyboard_controller=None, mouse_controller=None, pixel_reader=None) -> bool:
         if self.busy:
             return False
+        ok_structure, _, _ = validate_branch_structure(macro.actions)
+        if not ok_structure:
+            return False
         import copy
         from pynput import keyboard, mouse
         self.playing = True
@@ -388,16 +469,36 @@ class MacroEngine:
             stopped = False
             try:
                 repeat = 0
+                if_targets, else_to_end = compute_branch_targets(macro_copy.actions)
+                reader = pixel_reader or _pixel_color
                 while not self._stop.is_set() and (macro_copy.repeat_count == 0 or repeat < macro_copy.repeat_count):
                     repeat += 1
-                    for index, action in enumerate(macro_copy.actions):
-                        if self._stop.is_set():
-                            break
-                        self.on_event("action", (index, action))
-                        if not self._execute(action, macro_copy.speed, key_ctrl, mouse_ctrl, pixel_reader or _pixel_color):
+                    pc = 0
+                    while not self._stop.is_set() and pc < len(macro_copy.actions):
+                        action = macro_copy.actions[pc]
+                        self.on_event("action", (pc, action))
+                        if action.type == "if_color":
+                            matched = self._eval_if_color(action, macro_copy.speed, mouse_ctrl, reader)
+                            if self._stop.is_set():
+                                stopped = True
+                                break
+                            else_index, end_index = if_targets[pc]
+                            if matched:
+                                pc += 1
+                            else:
+                                pc = (else_index + 1) if else_index is not None else (end_index + 1)
+                            continue
+                        if action.type == "branch_else":
+                            pc = else_to_end[pc] + 1
+                            continue
+                        if action.type == "branch_end":
+                            pc += 1
+                            continue
+                        if not self._execute(action, macro_copy.speed, key_ctrl, mouse_ctrl, reader):
                             stopped = True
                             self._stop.set()
                             break
+                        pc += 1
                     if not self._stop.is_set() and macro_copy.delay_between_ms:
                         self._sleep(macro_copy.delay_between_ms / macro_copy.speed)
             finally:
@@ -414,6 +515,15 @@ class MacroEngine:
 
     def _sleep(self, milliseconds: float) -> None:
         self._stop.wait(max(0, milliseconds) / 1000)
+
+    def _eval_if_color(self, action: MacroAction, speed: float, mouse_ctrl, pixel_reader) -> bool:
+        self._sleep(action.delay_ms / speed)
+        if self._stop.is_set():
+            return False
+        x, y = action.x, action.y
+        if x == -1 and y == -1:
+            x, y = mouse_ctrl.position
+        return color_matches(tuple(pixel_reader(x, y)), action.color, action.tolerance)
 
     def _execute(self, action: MacroAction, speed: float, key_ctrl, mouse_ctrl, pixel_reader) -> bool:
         self._sleep(action.delay_ms / speed)

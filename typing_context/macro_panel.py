@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-from .macro import ACTION_LABELS, BUTTONS, Macro, MacroAction
+from .macro import ACTION_LABELS, BRANCH_MARKERS, BUTTONS, Macro, MacroAction, compute_branch_labels, validate_branch_structure
 from .hotkeys import Hotkey
 
 ALL_WINDOWS = "Все окна"
@@ -98,6 +98,8 @@ class ActionDialog(tk.Toplevel):
             "timeout_ms": tk.StringVar(value=str(self.action.timeout_ms)),
             "wait_mode": tk.StringVar(value=self.action.wait_mode),
             "on_timeout": tk.StringVar(value=self.action.on_timeout),
+            "branch_true": tk.StringVar(value=self.action.branch_true),
+            "branch_false": tk.StringVar(value=self.action.branch_false),
         }
         root = ttk.Frame(self, padding=16)
         root.pack(fill="both", expand=True)
@@ -200,7 +202,7 @@ class ActionDialog(tk.Toplevel):
 
     def _is_color_kind(self) -> bool:
         try:
-            return LABEL_TO_TYPE[self.vars["type"].get()] == "wait_color"
+            return LABEL_TO_TYPE[self.vars["type"].get()] in ("wait_color", "if_color")
         except Exception:
             return False
 
@@ -311,7 +313,7 @@ class ActionDialog(tk.Toplevel):
         self._color_hint = None
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         fields = []
-        self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_double_click", "mouse_press", "mouse_release", "wait_color")
+        self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_double_click", "mouse_press", "mouse_release", "wait_color", "if_color")
         if self._coord_active:
             self._ensure_key_listener()
         if kind == "mouse_move":
@@ -328,7 +330,16 @@ class ActionDialog(tk.Toplevel):
                 ("Допуск 0–255", "tolerance"), ("Таймаут, мс", "timeout_ms"),
                 ("Условие", "wait_mode"), ("По таймауту", "on_timeout"),
             ]
-        fields.append(("Задержка перед действием, мс", "delay_ms"))
+        elif kind == "if_color":
+            fields = [
+                ("X (−1 = курсор)", "x"), ("Y", "y"), ("Цвет #RRGGBB", "color"),
+                ("Допуск 0–255", "tolerance"),
+                ("Имя ветки «совпало»", "branch_true"), ("Имя ветки «не совпало»", "branch_false"),
+            ]
+        elif kind in BRANCH_MARKERS:
+            fields = []
+        if kind not in BRANCH_MARKERS:
+            fields.append(("Задержка перед действием, мс", "delay_ms"))
         for row, (label, name) in enumerate(fields):
             ttk.Label(self.form, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 8))
             if name == "button":
@@ -353,11 +364,11 @@ class ActionDialog(tk.Toplevel):
             row_buttons.grid(row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2))
             ttk.Button(row_buttons, text="Координаты текущего курсора", command=self.use_cursor).pack(side="left")
             ttk.Button(row_buttons, text="Захват через 3 с", command=self.capture_delayed).pack(side="left", padx=(6, 0))
-            hint_text = "F6 — захват только координат курсора (без клика)" if kind == "wait_color" else "Наведите курсор на точку и нажмите F6 — клик не нужен"
+            hint_text = "F6 — захват только координат курсора (без клика)" if kind in ("wait_color", "if_color") else "Наведите курсор на точку и нажмите F6 — клик не нужен"
             self._capture_hint = ttk.Label(self.form, text=hint_text)
             self._capture_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
             next_row += 2
-        if kind == "wait_color":
+        if kind in ("wait_color", "if_color"):
             ttk.Button(self.form, text="Цвет под курсором", command=self.capture_color).grid(
                 row=next_row, column=0, columnspan=2, sticky="w", pady=2
             )
@@ -416,6 +427,13 @@ class ActionDialog(tk.Toplevel):
             if len(color) != 6 or any(char not in "0123456789abcdefABCDEF" for char in color):
                 raise ValueError("Цвет укажите в формате #RRGGBB")
             values["color"] = "#" + color.upper()
+            if kind == "if_color":
+                values["branch_true"] = values["branch_true"].strip()
+                values["branch_false"] = values["branch_false"].strip()
+                if not values["branch_true"] or not values["branch_false"]:
+                    raise ValueError("Укажите названия обеих веток")
+                if values["branch_true"] == values["branch_false"]:
+                    raise ValueError("Ветки «совпало» и «не совпало» должны называться по-разному")
             if kind in ("key_press", "key_release", "key_click", "key_pair") and not values["key"].strip():
                 raise ValueError("Укажите клавишу")
         except (ValueError, TypeError) as error:
@@ -461,10 +479,11 @@ class MacroPanel(ttk.Frame):
         right = ttk.Frame(body, padding=(8, 0, 0, 0))
         right.pack(side="right", fill="y")
 
-        columns = ("number", "type", "details", "delay")
+        columns = ("number", "type", "branch", "details", "delay")
         self.tree = ttk.Treeview(left, columns=columns, show="headings", selectmode="extended")
         for key, title, width in (
-            ("number", "#", 38), ("type", "Действие", 160), ("details", "Параметры", 320), ("delay", "мс", 58),
+            ("number", "#", 38), ("type", "Действие", 145), ("branch", "Вариант", 62),
+            ("details", "Параметры", 265), ("delay", "мс", 58),
         ):
             self.tree.heading(key, text=title)
             self.tree.column(key, width=width, anchor="w")
@@ -689,8 +708,11 @@ class MacroPanel(ttk.Frame):
 
     def refresh_actions(self, selected: int | list[int] | None = None) -> None:
         self.tree.delete(*self.tree.get_children())
-        for index, action in enumerate(self.current_macro().actions):
-            self.tree.insert("", "end", values=(index + 1, action.label, action.describe(), action.delay_ms))
+        actions = self.current_macro().actions
+        branch_labels = compute_branch_labels(actions)
+        for index, action in enumerate(actions):
+            delay = "" if action.type in BRANCH_MARKERS else action.delay_ms
+            self.tree.insert("", "end", values=(index + 1, action.label, branch_labels[index], action.describe(), delay))
         positions = [selected] if isinstance(selected, int) else selected or []
         valid = [position for position in positions if 0 <= position < len(self.current_macro().actions)]
         items = self.tree.get_children()
@@ -953,6 +975,11 @@ class MacroPanel(ttk.Frame):
         self.save_options()
         if macro is None or not macro.actions or self.engine.busy:
             self.status_var.set("Добавьте действия в макрос перед выполнением" if not macro.actions else "Макрос уже выполняется")
+            return
+        ok_structure, structure_error, bad_index = validate_branch_structure(macro.actions)
+        if not ok_structure:
+            self.status_var.set(f"Структура условий нарушена: {structure_error}")
+            self.refresh_actions(bad_index)
             return
         target = self.store.settings.target_window
         note = ""

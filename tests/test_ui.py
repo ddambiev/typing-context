@@ -271,6 +271,14 @@ class MacroActionDialogTests(unittest.TestCase):
             self.assertIn("#A1B2C3", dialog._color_hint.cget("text"))
             self.assertNotIn("#A1B2C3", dialog._capture_hint.cget("text"))
             dialog.destroy()
+            dialog = ActionDialog(root)
+            dialog.vars["type"].set("IF: цвет пикселя")
+            dialog.build_fields()
+            dialog.vars["x"].set("50"); dialog.vars["y"].set("60")
+            dialog.vars["color"].set("#00FF00")
+            dialog.vars["branch_true"].set("ok"); dialog.vars["branch_false"].set("no")
+            dialog.save()
+            self.assertEqual((dialog.result.type, dialog.result.branch_true, dialog.result.branch_false), ("if_color", "ok", "no"))
         finally:
             dialog.destroy()
 
