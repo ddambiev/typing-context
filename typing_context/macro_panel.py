@@ -405,7 +405,7 @@ class MacroPanel(ttk.Frame):
             position = self.tree.index(selected[0]) + 1 if selected else len(macro.actions)
             macro.actions[position:position] = dialog.results
             self.save_store()
-            self.refresh_actions(position)
+            self.refresh_actions(position + len(dialog.results) - 1)
 
     def edit_action(self) -> None:
         selected = self.tree.selection()

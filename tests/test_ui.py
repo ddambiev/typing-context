@@ -88,6 +88,9 @@ class LayoutDialogTests(unittest.TestCase):
             self.assertEqual([(a.type, a.key, a.delay_ms) for a in added], [
                 ("key_press", "f5", 40), ("key_release", "f5", 40),
             ])
+            selected_rows = macro_panel.tree.selection()
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(macro_panel.tree.index(selected_rows[0]), len(macro_panel.current_macro().actions) - 1)
             app.tree.see(rule.rule_id)
             app.update()
             _, y, _, height = app.tree.bbox(rule.rule_id, "#4")
