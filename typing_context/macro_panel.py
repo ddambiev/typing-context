@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import queue
 import sys
 import threading
 import time
@@ -123,6 +124,8 @@ class ActionDialog(tk.Toplevel):
         self._coord_active = False
         self._f6_requested = False
         self._f7_requested = False
+        self._hotkey_queue = queue.Queue()
+        self._hotkey_reg_failed = queue.Queue()
         self._closed = False
         self._poll_job = None
         self.build_fields()
@@ -162,7 +165,7 @@ class ActionDialog(tk.Toplevel):
         if self._native_hotkey is not None or self._key_listener is not None:
             return
         if sys.platform == "win32":
-            self._native_hotkey = _NativeFunctionHotkey(self._on_native_hotkey, self._on_native_reg)
+            self._native_hotkey = _NativeFunctionHotkey(self._hotkey_queue.put, self._hotkey_reg_failed.put)
             self._native_hotkey.start()
             return
         try:
@@ -179,12 +182,7 @@ class ActionDialog(tk.Toplevel):
             self._f6_requested = True
 
     def _on_native_reg(self, ok: bool) -> None:
-        self._native_reg_ok = ok
-        if not ok:
-            try:
-                self.after(0, self._show_hotkey_conflict)
-            except Exception:
-                pass
+        self._hotkey_reg_failed.put(not ok)
 
     def _show_hotkey_conflict(self) -> None:
         if not self._closed and self._capture_hint is not None and self._capture_hint.winfo_exists():
@@ -210,6 +208,22 @@ class ActionDialog(tk.Toplevel):
         self._poll_job = None
         if self._closed or not self.winfo_exists():
             return
+        while True:
+            try:
+                hotkey_id = self._hotkey_queue.get_nowait()
+            except queue.Empty:
+                break
+            if hotkey_id == 101:
+                self._f6_requested = True
+            elif hotkey_id == 102:
+                self._f7_requested = True
+        try:
+            reg_failed = self._hotkey_reg_failed.get_nowait()
+        except queue.Empty:
+            reg_failed = False
+        if reg_failed:
+            self._native_reg_ok = False
+            self._show_hotkey_conflict()
         if self._f6_requested:
             self._f6_requested = False
             self.capture_cursor()
@@ -240,8 +254,8 @@ class ActionDialog(tk.Toplevel):
         except Exception as error:
             text = f"Ошибка захвата: {error}"
             color = "#c0392b"
-        if self._color_hint is not None and self._color_hint.winfo_exists():
-            self._color_hint.config(text=text, foreground=color)
+        if self._capture_hint is not None and self._capture_hint.winfo_exists():
+            self._capture_hint.config(text=text, foreground=color)
 
     def capture_delayed(self) -> None:
         if self._capture_hint is not None and self._capture_hint.winfo_exists():
@@ -375,8 +389,8 @@ class ActionDialog(tk.Toplevel):
         except Exception as error:
             text = f"Ошибка захвата цвета: {error}"
             color = "#c0392b"
-        if self._capture_hint is not None and self._capture_hint.winfo_exists():
-            self._capture_hint.config(text=text, foreground=color)
+        if self._color_hint is not None and self._color_hint.winfo_exists():
+            self._color_hint.config(text=text, foreground=color)
 
     def save(self) -> None:
         kind = LABEL_TO_TYPE[self.vars["type"].get()]

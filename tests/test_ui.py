@@ -246,10 +246,13 @@ class MacroActionDialogTests(unittest.TestCase):
             dialog = ActionDialog(root)
             dialog.vars["type"].set("Мышь: клик")
             dialog.build_fields()
-            dialog.use_cursor = lambda: (dialog.vars["x"].set("321"), dialog.vars["y"].set("654"))
+            from unittest.mock import patch
+            def fake_use(d):
+                d.vars["x"].set("321"); d.vars["y"].set("654")
             from pynput.keyboard import Key
-            dialog._on_global_key(Key.f6)
-            dialog._poll_f6()
+            with patch("typing_context.macro_panel.ActionDialog.use_cursor", fake_use):
+                dialog._on_global_key(Key.f6)
+                dialog._poll_f6()
             self.assertEqual((dialog.vars["x"].get(), dialog.vars["y"].get()), ("321", "654"))
             dialog.vars["type"].set("Мышь: двойной клик")
             dialog.build_fields()
@@ -259,9 +262,11 @@ class MacroActionDialogTests(unittest.TestCase):
             dialog = ActionDialog(root)
             dialog.vars["type"].set("Условие: ждать цвет пикселя")
             dialog.build_fields()
-            dialog.capture_color = lambda: (dialog.vars["x"].set("12"), dialog.vars["y"].set("34"), dialog.vars["color"].set("#A1B2C3"))
-            dialog._on_native_hotkey(102)
-            dialog._poll_f6()
+            def fake_cc(d):
+                d.vars["x"].set("12"); d.vars["y"].set("34"); d.vars["color"].set("#A1B2C3")
+            with patch("typing_context.macro_panel.ActionDialog.capture_color", fake_cc):
+                dialog._hotkey_queue.put(102)
+                dialog._poll_f6()
             self.assertEqual((dialog.vars["x"].get(), dialog.vars["y"].get(), dialog.vars["color"].get()), ("12", "34", "#A1B2C3"))
             self.assertIn("#A1B2C3", dialog._color_hint.cget("text"))
             self.assertNotIn("#A1B2C3", dialog._capture_hint.cget("text"))
