@@ -256,6 +256,15 @@ class MacroActionDialogTests(unittest.TestCase):
             dialog.save()
             self.assertEqual(dialog.result.type, "mouse_double_click")
             self.assertIn("×2", dialog.result.describe())
+            dialog = ActionDialog(root)
+            dialog.vars["type"].set("Условие: ждать цвет пикселя")
+            dialog.build_fields()
+            dialog.capture_color = lambda: (dialog.vars["x"].set("12"), dialog.vars["y"].set("34"), dialog.vars["color"].set("#A1B2C3"))
+            dialog._on_native_hotkey(102)
+            dialog._poll_f6()
+            self.assertEqual((dialog.vars["x"].get(), dialog.vars["y"].get(), dialog.vars["color"].get()), ("12", "34", "#A1B2C3"))
+            self.assertIn("#A1B2C3", dialog._capture_hint.cget("text"))
+            dialog.destroy()
         finally:
             dialog.destroy()
 

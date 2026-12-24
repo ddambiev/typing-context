@@ -27,7 +27,7 @@ WHEEL_CHOICES = ("Вверх", "Вниз", "Нажатие колеса (СКМ)
 
 
 class _NativeFunctionHotkey:
-    """Регистрирует F6 через Win32 RegisterHotKey в отдельном потоке, минуя WH_KEYBOARD_LL."""
+    """Регистрирует F6 и F7 через Win32 RegisterHotKey в отдельном потоке, минуя WH_KEYBOARD_LL."""
 
     def __init__(self, on_press, on_reg):
         self.on_press = on_press
@@ -47,7 +47,8 @@ class _NativeFunctionHotkey:
         kernel32 = ctypes.windll.kernel32
         self.thread_id = kernel32.GetCurrentThreadId()
         f6 = user32.RegisterHotKey(None, 101, 0, 0x75)
-        self.on_reg(bool(f6))
+        f7 = user32.RegisterHotKey(None, 102, 0, 0x76)
+        self.on_reg(bool(f6 and f7))
         self.ready.set()
         msg = wintypes.MSG()
         try:
@@ -55,14 +56,16 @@ class _NativeFunctionHotkey:
                 result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
                 if result <= 0:
                     break
-                if msg.message == 0x0312 and msg.wParam == 101:
+                if msg.message == 0x0312 and msg.wParam in (101, 102):
                     try:
-                        self.on_press()
+                        self.on_press(msg.wParam)
                     except Exception:
                         pass
         finally:
             if f6:
                 user32.UnregisterHotKey(None, 101)
+            if f7:
+                user32.UnregisterHotKey(None, 102)
 
     def stop(self) -> None:
         if self.thread.is_alive() and self.thread_id:
@@ -118,10 +121,12 @@ class ActionDialog(tk.Toplevel):
         self._capture_hint = None
         self._coord_active = False
         self._f6_requested = False
+        self._f7_requested = False
         self._closed = False
         self._poll_job = None
         self.build_fields()
         self.bind("<F6>", self._local_capture_key)
+        self.bind("<F7>", self._local_capture_color_key)
         self.bind("<Destroy>", self._on_destroy)
         self.grab_set()
 
@@ -166,8 +171,11 @@ class ActionDialog(tk.Toplevel):
         except Exception:
             self._key_listener = None
 
-    def _on_native_hotkey(self) -> None:
-        self._f6_requested = True
+    def _on_native_hotkey(self, hotkey_id: int = 101) -> None:
+        if hotkey_id == 102:
+            self._f7_requested = True
+        else:
+            self._f6_requested = True
 
     def _on_native_reg(self, ok: bool) -> None:
         self._native_reg_ok = ok
@@ -186,6 +194,17 @@ class ActionDialog(tk.Toplevel):
             self.capture_cursor()
         return "break"
 
+    def _local_capture_color_key(self, event=None):
+        if not self._native_reg_ok and self._is_color_kind():
+            self.capture_color_hotkey()
+        return "break"
+
+    def _is_color_kind(self) -> bool:
+        try:
+            return LABEL_TO_TYPE[self.vars["type"].get()] == "wait_color"
+        except Exception:
+            return False
+
     def _poll_f6(self) -> None:
         self._poll_job = None
         if self._closed or not self.winfo_exists():
@@ -193,13 +212,20 @@ class ActionDialog(tk.Toplevel):
         if self._f6_requested:
             self._f6_requested = False
             self.capture_cursor()
+        if self._f7_requested:
+            self._f7_requested = False
+            if self._is_color_kind():
+                self.capture_color_hotkey()
         self._poll_job = self.after(60, self._poll_f6)
 
     def _on_global_key(self, key) -> None:
         from .hotkeys import key_name
         try:
-            if key_name(key) == "f6":
+            name = key_name(key)
+            if name == "f6":
                 self._f6_requested = True
+            elif name == "f7":
+                self._f7_requested = True
         except Exception:
             pass
 
@@ -311,7 +337,8 @@ class ActionDialog(tk.Toplevel):
             row_buttons.grid(row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2))
             ttk.Button(row_buttons, text="Координаты текущего курсора", command=self.use_cursor).pack(side="left")
             ttk.Button(row_buttons, text="Захват через 3 с", command=self.capture_delayed).pack(side="left", padx=(6, 0))
-            self._capture_hint = ttk.Label(self.form, text="Наведите курсор на точку и нажмите F6 — клик не нужен")
+            hint_text = "F6 — координаты, F7 — цвет и координаты под курсором (клик не нужен)" if kind == "wait_color" else "Наведите курсор на точку и нажмите F6 — клик не нужен"
+            self._capture_hint = ttk.Label(self.form, text=hint_text)
             self._capture_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
             next_row += 2
         if kind == "wait_color":
@@ -333,6 +360,19 @@ class ActionDialog(tk.Toplevel):
         self.vars["x"].set(str(x))
         self.vars["y"].set(str(y))
         self.vars["color"].set(f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+
+    def capture_color_hotkey(self) -> None:
+        if not self._is_color_kind() or not self.winfo_exists():
+            return
+        try:
+            self.capture_color()
+            text = f"Цвет захвачен {time.strftime('%H:%M:%S')}: ({self.vars['x'].get()}, {self.vars['y'].get()}) {self.vars['color'].get()}"
+            color = "#1a7f37"
+        except Exception as error:
+            text = f"Ошибка захвата цвета: {error}"
+            color = "#c0392b"
+        if self._capture_hint is not None and self._capture_hint.winfo_exists():
+            self._capture_hint.config(text=text, foreground=color)
 
     def save(self) -> None:
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
