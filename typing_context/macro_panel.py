@@ -544,9 +544,10 @@ class MacroPanel(ttk.Frame):
         if not positions:
             return
         macro = self.current_macro()
-        for position in reversed(positions):
-            macro.actions.insert(position + 1, MacroAction(**vars(macro.actions[position])))
-        duplicated_positions = [position + index + 1 for index, position in enumerate(positions)]
+        block = [MacroAction(**vars(macro.actions[position])) for position in positions]
+        end = positions[-1] + 1
+        macro.actions[end:end] = block
+        duplicated_positions = list(range(end, end + len(block)))
         self.save_store()
         self.refresh_actions(duplicated_positions)
 
