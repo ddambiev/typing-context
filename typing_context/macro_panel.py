@@ -8,19 +8,27 @@ from .macro import ACTION_LABELS, BUTTONS, Macro, MacroAction
 from .hotkeys import Hotkey
 
 ALL_WINDOWS = "Все окна"
-LABEL_TO_TYPE = {value: key for key, value in ACTION_LABELS.items()}
+COMBO_TYPES = {}
+for _key, _label in ACTION_LABELS.items():
+    if _key == "key_click":
+        COMBO_TYPES["key_pair"] = "Клавиша: нажать и отпустить (2 действия)"
+    else:
+        COMBO_TYPES[_key] = _label
+LABEL_TO_TYPE = {value: key for key, value in COMBO_TYPES.items()}
+LABEL_TO_TYPE[ACTION_LABELS["key_click"]] = "key_click"
 
 
 class ActionDialog(tk.Toplevel):
-    def __init__(self, parent, action: MacroAction | None = None):
+    def __init__(self, parent, action: MacroAction | None = None, type_override: str | None = None):
         super().__init__(parent)
         self.result: MacroAction | None = None
+        self.results: list[MacroAction] = []
         self.title("Действие макроса")
         self.resizable(False, False)
         self.transient(parent)
         self.action = MacroAction(**vars(action)) if action else MacroAction()
         self.vars = {
-            "type": tk.StringVar(value=self.action.label),
+            "type": tk.StringVar(value=COMBO_TYPES.get(type_override or self.action.type, self.action.label)),
             "delay_ms": tk.StringVar(value=str(self.action.delay_ms)),
             "key": tk.StringVar(value=self.action.key),
             "button": tk.StringVar(value=self.action.button),
@@ -38,7 +46,7 @@ class ActionDialog(tk.Toplevel):
         root.pack(fill="both", expand=True)
         ttk.Label(root, text="Тип действия").grid(row=0, column=0, sticky="w", pady=3)
         combo = ttk.Combobox(
-            root, textvariable=self.vars["type"], values=list(ACTION_LABELS.values()),
+            root, textvariable=self.vars["type"], values=list(COMBO_TYPES.values()),
             state="readonly", width=32,
         )
         combo.grid(row=0, column=1, sticky="ew", pady=3)
@@ -57,7 +65,7 @@ class ActionDialog(tk.Toplevel):
             child.destroy()
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         fields = []
-        if kind in ("key_press", "key_release", "key_click"):
+        if kind in ("key_press", "key_release", "key_click", "key_pair"):
             fields = [("Клавиша (например a, f1, space)", "key")]
         elif kind in ("mouse_move", "mouse_click"):
             fields = [("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
@@ -126,12 +134,17 @@ class ActionDialog(tk.Toplevel):
             if len(color) != 6 or any(char not in "0123456789abcdefABCDEF" for char in color):
                 raise ValueError("Цвет укажите в формате #RRGGBB")
             values["color"] = "#" + color.upper()
-            if kind in ("key_press", "key_release", "key_click") and not values["key"].strip():
+            if kind in ("key_press", "key_release", "key_click", "key_pair") and not values["key"].strip():
                 raise ValueError("Укажите клавишу")
         except (ValueError, TypeError) as error:
             messagebox.showerror("Действие макроса", str(error), parent=self)
             return
-        self.result = MacroAction(type=kind, **values)
+        if kind == "key_pair":
+            self.results = [MacroAction(type="key_press", **values), MacroAction(type="key_release", **values)]
+            self.result = self.results[0]
+        else:
+            self.result = MacroAction(type=kind, **values)
+            self.results = [self.result]
         self.destroy()
 
 
@@ -179,7 +192,7 @@ class MacroPanel(ttk.Frame):
         add_row = ttk.Frame(left)
         add_row.pack(fill="x", pady=(6, 0))
         self.add_type = tk.StringVar(value=ACTION_LABELS["delay"])
-        ttk.Combobox(add_row, textvariable=self.add_type, values=list(ACTION_LABELS.values()), state="readonly").pack(
+        ttk.Combobox(add_row, textvariable=self.add_type, values=list(COMBO_TYPES.values()), state="readonly").pack(
             side="left", fill="x", expand=True
         )
         ttk.Button(add_row, text="Добавить…", command=self.add_action).pack(side="left", padx=(5, 0))
@@ -383,14 +396,14 @@ class MacroPanel(ttk.Frame):
 
     def add_action(self) -> None:
         kind = LABEL_TO_TYPE[self.add_type.get()]
-        default = MacroAction(kind, delay_ms=500 if kind == "delay" else 100)
-        dialog = ActionDialog(self.app, default)
+        default = MacroAction("key_press" if kind == "key_pair" else kind, delay_ms=500 if kind == "delay" else 100)
+        dialog = ActionDialog(self.app, default, type_override=kind if kind == "key_pair" else None)
         self.app.wait_window(dialog)
-        if dialog.result:
+        if dialog.results:
             macro = self.current_macro()
             selected = self.tree.selection()
             position = self.tree.index(selected[0]) + 1 if selected else len(macro.actions)
-            macro.actions.insert(position, dialog.result)
+            macro.actions[position:position] = dialog.results
             self.save_store()
             self.refresh_actions(position)
 

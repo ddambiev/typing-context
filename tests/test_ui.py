@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from typing_context.autocorrect import AutoCorrector
 from typing_context.models import LayoutInfo, LayoutRule
@@ -73,6 +74,20 @@ class LayoutDialogTests(unittest.TestCase):
             remap_panel.master_button.invoke()
             self.assertFalse(app.remap_engine.active)
             self.assertFalse(remap_panel.store.active)
+
+            macro_panel = app.macro_panel
+            macro_panel.add_type.set("Клавиша: нажать и отпустить (2 действия)")
+            def fill_pair(dialog):
+                dialog.vars["type"].set("Клавиша: нажать и отпустить (2 действия)")
+                dialog.vars["key"].set("f5")
+                dialog.vars["delay_ms"].set("40")
+                dialog.save()
+            with patch.object(app, "wait_window", side_effect=fill_pair):
+                macro_panel.add_action()
+            added = macro_panel.current_macro().actions[-2:]
+            self.assertEqual([(a.type, a.key, a.delay_ms) for a in added], [
+                ("key_press", "f5", 40), ("key_release", "f5", 40),
+            ])
             app.tree.see(rule.rule_id)
             app.update()
             _, y, _, height = app.tree.bbox(rule.rule_id, "#4")
