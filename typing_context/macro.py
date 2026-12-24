@@ -63,7 +63,7 @@ class MacroAction:
         if self.type in ("key_press", "key_release", "key_click"):
             suffix = {"key_press": " ↓", "key_release": " ↑", "key_click": ""}[self.type]
             return self.key + suffix
-        pos = "текущая позиция" if self.x < 0 else f"({self.x}, {self.y})"
+        pos = "текущая позиция" if (self.x == -1 and self.y == -1) else f"({self.x}, {self.y})"
         if self.type == "mouse_move":
             return pos
         if self.type.startswith("mouse_") and self.type != "mouse_wheel":
@@ -429,7 +429,7 @@ class MacroEngine:
         elif kind == "type_text":
             key_ctrl.type(action.text)
         elif kind in ("mouse_move", "mouse_press", "mouse_release", "mouse_click", "mouse_double_click"):
-            if action.x >= 0 and action.y >= 0:
+            if not (action.x == -1 and action.y == -1):
                 mouse_ctrl.position = (action.x, action.y)
             button = _button(action.button)
             for step in range(2 if kind == "mouse_double_click" else 1):
@@ -445,7 +445,7 @@ class MacroEngine:
             deadline = time.monotonic() + action.timeout_ms / speed / 1000
             while not self._stop.is_set():
                 x, y = (action.x, action.y)
-                if x < 0:
+                if x == -1 and y == -1:
                     x, y = mouse_ctrl.position
                 matched = color_matches(tuple(pixel_reader(x, y)), action.color, action.tolerance)
                 if (action.wait_mode == "match" and matched) or (action.wait_mode == "differ" and not matched):
