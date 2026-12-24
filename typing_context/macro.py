@@ -25,7 +25,8 @@ ACTION_LABELS = {
     "type_text": "Ввод текста",
     "wait_color": "Условие: ждать цвет пикселя",
 }
-BUTTONS = ("left", "middle", "right")
+BUTTONS = ("left", "middle", "right", "x1", "x2")
+BUTTON_NAMES = {"left": "ЛКМ", "middle": "СКМ", "right": "ПКМ", "x1": "X1 (кн. 4)", "x2": "X2 (кн. 5)"}
 
 
 @dataclass
@@ -65,7 +66,7 @@ class MacroAction:
         if self.type == "mouse_move":
             return pos
         if self.type.startswith("mouse_") and self.type != "mouse_wheel":
-            button = {"left": "ЛКМ", "middle": "СКМ", "right": "ПКМ"}[self.button]
+            button = BUTTON_NAMES[self.button]
             suffix = " ↓" if self.type == "mouse_press" else " ↑" if self.type == "mouse_release" else ""
             return f"{button}{suffix} {pos}"
         if self.type == "mouse_wheel":
@@ -175,7 +176,10 @@ def _key(key: str):
 
 def _button(button: str):
     from pynput.mouse import Button
-    return Button.middle if button == "middle" else Button.right if button == "right" else Button.left
+    return {
+        "left": Button.left, "middle": Button.middle, "right": Button.right,
+        "x1": Button.x1, "x2": Button.x2,
+    }.get(button, Button.left)
 
 
 def _pixel_color(x: int, y: int) -> tuple[int, int, int]:

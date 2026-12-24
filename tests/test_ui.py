@@ -210,6 +210,42 @@ class MacroActionDialogTests(unittest.TestCase):
         self.assertEqual(dialog.result.text, "Проверка")
         self.assertEqual(dialog.result.delay_ms, 250)
 
+    def test_mouse_wheel_and_extra_buttons(self):
+        import tkinter as tk
+        from typing_context.macro_panel import ActionDialog, BUTTON_LABELS
+
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        dialog = ActionDialog(root)
+        try:
+            dialog.vars["type"].set("Мышь: колесо")
+            dialog.build_fields()
+            dialog.vars["wheel"].set("Вниз")
+            dialog.save()
+            self.assertEqual((dialog.result.type, dialog.result.wheel), ("mouse_wheel", -1))
+
+            dialog = ActionDialog(root)
+            dialog.vars["type"].set("Мышь: колесо")
+            dialog.build_fields()
+            dialog.vars["wheel"].set("Нажатие колеса (СКМ)")
+            dialog.save()
+            self.assertEqual((dialog.result.type, dialog.result.button), ("mouse_click", "middle"))
+
+            dialog = ActionDialog(root)
+            dialog.vars["type"].set("Мышь: клик")
+            dialog.build_fields()
+            self.assertTrue(dialog._coord_active)
+            dialog.vars["button"].set(BUTTON_LABELS["x1"])
+            dialog.vars["x"].set("100")
+            dialog.vars["y"].set("200")
+            dialog.save()
+            self.assertEqual((dialog.result.type, dialog.result.button), ("mouse_click", "x1"))
+            self.assertIn("X1", dialog.result.describe())
+            dialog._apply_detected_button("x2")
+            self.assertEqual(dialog.vars["button"].get(), BUTTON_LABELS["x2"])
+        finally:
+            dialog.destroy()
+
 
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
 class RemapDialogTests(unittest.TestCase):

@@ -99,6 +99,18 @@ class MacroTests(unittest.TestCase):
             self.assertEqual(len([event for event in mouse.events if event[0] == "down"]), 2)
             self.assertFalse(engine.playing)
 
+    def test_side_mouse_buttons_and_wheel_down_execute(self):
+        with tempfile.TemporaryDirectory() as directory:
+            engine = make_engine(directory)
+            mouse = FakeMouse()
+            for kind in ("mouse_press", "mouse_release", "mouse_click"):
+                action = MacroAction(kind, button="x2", delay_ms=0)
+                self.assertEqual(action.button, "x2")
+                self.assertTrue(engine._execute(action, 1, FakeKeyboard(), mouse, lambda x, y: (0, 0, 0)))
+            self.assertTrue(engine._execute(MacroAction("mouse_wheel", wheel=-1, delay_ms=0), 1, FakeKeyboard(), mouse, lambda x, y: (0, 0, 0)))
+            self.assertEqual(mouse.events[-1], ("scroll", 0, -1))
+            self.assertIn("Button.x2", str(mouse.events[0]))
+
     def test_color_wait_can_continue_or_stop(self):
         self.assertTrue(color_matches((10, 20, 30), "#0A141E", 0))
         self.assertFalse(color_matches((10, 20, 31), "#0A141E", 0))

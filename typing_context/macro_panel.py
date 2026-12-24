@@ -16,6 +16,12 @@ for _key, _label in ACTION_LABELS.items():
         COMBO_TYPES[_key] = _label
 LABEL_TO_TYPE = {value: key for key, value in COMBO_TYPES.items()}
 LABEL_TO_TYPE[ACTION_LABELS["key_click"]] = "key_click"
+BUTTON_LABELS = {
+    "left": "ЛКМ (левая)", "middle": "СКМ (колесо)", "right": "ПКМ (правая)",
+    "x1": "Кнопка 4 (X1 / назад)", "x2": "Кнопка 5 (X2 / вперёд)",
+}
+BUTTON_VALUES = {value: key for key, value in BUTTON_LABELS.items()}
+WHEEL_CHOICES = ("Вверх", "Вниз", "Нажатие колеса (СКМ)")
 
 
 class ActionDialog(tk.Toplevel):
@@ -31,10 +37,10 @@ class ActionDialog(tk.Toplevel):
             "type": tk.StringVar(value=COMBO_TYPES.get(type_override or self.action.type, self.action.label)),
             "delay_ms": tk.StringVar(value=str(self.action.delay_ms)),
             "key": tk.StringVar(value=self.action.key),
-            "button": tk.StringVar(value=self.action.button),
+            "button": tk.StringVar(value=BUTTON_LABELS.get(self.action.button, BUTTON_LABELS["left"])),
             "x": tk.StringVar(value=str(self.action.x)),
             "y": tk.StringVar(value=str(self.action.y)),
-            "wheel": tk.StringVar(value=str(self.action.wheel)),
+            "wheel": tk.StringVar(value="Вверх" if self.action.wheel >= 0 else "Вниз"),
             "text": tk.StringVar(value=self.action.text),
             "color": tk.StringVar(value=self.action.color),
             "tolerance": tk.StringVar(value=str(self.action.tolerance)),
@@ -57,22 +63,116 @@ class ActionDialog(tk.Toplevel):
         buttons.grid(row=2, column=0, columnspan=2, sticky="e", pady=(12, 0))
         ttk.Button(buttons, text="Сохранить", command=self.save).pack(side="right")
         ttk.Button(buttons, text="Отмена", command=self.destroy).pack(side="right", padx=(0, 8))
+        self._key_listener = None
+        self._mouse_listener = None
+        self._detect_window = None
+        self._capture_hint = None
+        self._coord_active = False
         self.build_fields()
+        self.bind("<Destroy>", self._on_destroy)
         self.grab_set()
+
+    def _on_destroy(self, event=None) -> None:
+        if event is not None and event.widget is not self:
+            return
+        self._coord_active = False
+        self.stop_detect_button()
+        for name in ("_key_listener", "_mouse_listener"):
+            listener = getattr(self, name, None)
+            if listener is not None:
+                try:
+                    listener.stop()
+                except Exception:
+                    pass
+                setattr(self, name, None)
+
+    def _ensure_key_listener(self) -> None:
+        if self._key_listener is not None:
+            return
+        try:
+            from pynput import keyboard
+            self._key_listener = keyboard.Listener(on_press=self._on_global_key)
+            self._key_listener.start()
+        except Exception:
+            self._key_listener = None
+
+    def _on_global_key(self, key) -> None:
+        from .hotkeys import key_name
+        if key_name(key) == "f6":
+            try:
+                self.after(0, self.capture_cursor)
+            except RuntimeError:
+                pass
+
+    def capture_cursor(self) -> None:
+        if not self._coord_active or not self.winfo_exists():
+            return
+        self.use_cursor()
+        if self._capture_hint is not None and self._capture_hint.winfo_exists():
+            self._capture_hint.config(text=f"Захвачено: ({self.vars['x'].get()}, {self.vars['y'].get()})")
+
+    def capture_delayed(self) -> None:
+        if self._capture_hint is not None and self._capture_hint.winfo_exists():
+            self._capture_hint.config(text="Переведите курсор на точку — захват через 3 с…")
+        self.after(3000, self.capture_cursor)
+
+    def detect_button(self) -> None:
+        if self._mouse_listener is not None:
+            return
+        from pynput import mouse
+        box = tk.Toplevel(self)
+        box.title("Определение кнопки мыши")
+        box.transient(self)
+        box.attributes("-topmost", True)
+        ttk.Label(box, padding=16, text="Нажмите нужную кнопку на мыши…\nПоддерживаются ЛКМ, ПКМ, СКМ и боковые X1/X2.\nEsc — отмена.").pack()
+        box.bind("<Escape>", lambda event: self.stop_detect_button())
+        box.protocol("WM_DELETE_WINDOW", self.stop_detect_button)
+        box.geometry(f"+{self.winfo_rootx() + 30}+{self.winfo_rooty() + 60}")
+        self._detect_window = box
+        self._mouse_listener = mouse.Listener(on_click=self._on_detect_click)
+        self._mouse_listener.start()
+
+    def _on_detect_click(self, x, y, button, pressed) -> None:
+        name = getattr(button, "name", "")
+        if pressed and name in BUTTONS:
+            try:
+                self.after(0, lambda value=name: self._apply_detected_button(value))
+            except RuntimeError:
+                pass
+
+    def _apply_detected_button(self, name: str) -> None:
+        self.vars["button"].set(BUTTON_LABELS[name])
+        self.stop_detect_button()
+
+    def stop_detect_button(self) -> None:
+        if self._mouse_listener is not None:
+            try:
+                self._mouse_listener.stop()
+            except Exception:
+                pass
+            self._mouse_listener = None
+        if self._detect_window is not None:
+            try:
+                if self._detect_window.winfo_exists():
+                    self._detect_window.destroy()
+            except Exception:
+                pass
+            self._detect_window = None
 
     def build_fields(self) -> None:
         for child in self.form.winfo_children():
             child.destroy()
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         fields = []
-        if kind in ("key_press", "key_release", "key_click", "key_pair"):
-            fields = [("Клавиша (например a, f1, space)", "key")]
-        elif kind in ("mouse_move", "mouse_click"):
+        self._coord_active = kind in ("mouse_move", "mouse_click", "mouse_press", "mouse_release", "wait_color")
+        if self._coord_active:
+            self._ensure_key_listener()
+        if kind == "mouse_move":
             fields = [("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
-        elif kind in ("mouse_press", "mouse_release"):
+        elif kind in ("mouse_click", "mouse_press", "mouse_release"):
             fields = [("Кнопка мыши", "button"), ("X (−1 = текущий)", "x"), ("Y (−1 = текущий)", "y")]
         elif kind == "mouse_wheel":
-            fields = [("Шаг (положительный — вверх)", "wheel")]
+            fields = [("Действие колеса", "wheel")]
         elif kind == "type_text":
             fields = [("Текст", "text")]
         elif kind == "wait_color":
@@ -85,7 +185,9 @@ class ActionDialog(tk.Toplevel):
         for row, (label, name) in enumerate(fields):
             ttk.Label(self.form, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 8))
             if name == "button":
-                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=BUTTONS, state="readonly", width=27)
+                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=list(BUTTON_LABELS.values()), state="readonly", width=27)
+            elif name == "wheel":
+                widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=WHEEL_CHOICES, state="readonly", width=27)
             elif name == "wait_mode":
                 widget = ttk.Combobox(self.form, textvariable=self.vars[name], values=("match", "differ"), state="readonly", width=27)
             elif name == "on_timeout":
@@ -94,11 +196,19 @@ class ActionDialog(tk.Toplevel):
                 widget = ttk.Entry(self.form, textvariable=self.vars[name], width=30)
             widget.grid(row=row, column=1, sticky="ew", pady=3)
         next_row = len(fields)
-        if kind in ("mouse_move", "mouse_click", "mouse_press", "mouse_release", "wait_color"):
-            ttk.Button(self.form, text="Координаты текущего курсора", command=self.use_cursor).grid(
-                row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2)
+        if "button" in [name for _, name in fields]:
+            ttk.Button(self.form, text="Определить кнопку мыши нажатием…", command=self.detect_button).grid(
+                row=next_row, column=0, columnspan=2, sticky="w", pady=(4, 2)
             )
             next_row += 1
+        if self._coord_active:
+            row_buttons = ttk.Frame(self.form)
+            row_buttons.grid(row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2))
+            ttk.Button(row_buttons, text="Координаты текущего курсора", command=self.use_cursor).pack(side="left")
+            ttk.Button(row_buttons, text="Захват через 3 с", command=self.capture_delayed).pack(side="left", padx=(6, 0))
+            self._capture_hint = ttk.Label(self.form, text="Или наведите курсор на точку и нажмите F6 (клик не нужен)")
+            self._capture_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
+            next_row += 2
         if kind == "wait_color":
             ttk.Button(self.form, text="Цвет под курсором", command=self.capture_color).grid(
                 row=next_row, column=0, columnspan=2, sticky="w", pady=2
@@ -123,6 +233,15 @@ class ActionDialog(tk.Toplevel):
         kind = LABEL_TO_TYPE[self.vars["type"].get()]
         try:
             values = {name: var.get() for name, var in self.vars.items() if name != "type"}
+            values["button"] = BUTTON_VALUES.get(values["button"], values["button"])
+            wheel_click = kind == "mouse_wheel" and values["wheel"] == "Нажатие колеса (СКМ)"
+            if kind == "mouse_wheel":
+                if values["wheel"] in ("Вверх", "1"):
+                    values["wheel"] = "1"
+                else:
+                    values["wheel"] = "1" if wheel_click else "-1"
+            else:
+                values["wheel"] = "1"
             ints = ("delay_ms", "x", "y", "wheel", "tolerance", "timeout_ms")
             for name in ints:
                 values[name] = int(values[name])
@@ -142,6 +261,9 @@ class ActionDialog(tk.Toplevel):
         if kind == "key_pair":
             self.results = [MacroAction(type="key_press", **values), MacroAction(type="key_release", **values)]
             self.result = self.results[0]
+        elif wheel_click:
+            self.result = MacroAction(type="mouse_click", button="middle", delay_ms=values["delay_ms"])
+            self.results = [self.result]
         else:
             self.result = MacroAction(type=kind, **values)
             self.results = [self.result]
