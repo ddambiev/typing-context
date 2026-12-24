@@ -72,7 +72,8 @@ class ActionDialog(tk.Toplevel):
         self._closed = False
         self._poll_job = None
         self.build_fields()
-        self.bind("<F6>", lambda event: self.capture_cursor())
+        self.bind("<F6>", self._local_capture_key)
+        self.bind("<F7>", self._local_capture_key)
         self.bind("<Destroy>", self._on_destroy)
         self.grab_set()
 
@@ -110,6 +111,11 @@ class ActionDialog(tk.Toplevel):
         except Exception:
             self._key_listener = None
 
+    def _local_capture_key(self, event=None):
+        if self._key_listener is None:
+            self.capture_cursor()
+        return "break"
+
     def _poll_f6(self) -> None:
         self._poll_job = None
         if self._closed or not self.winfo_exists():
@@ -123,7 +129,7 @@ class ActionDialog(tk.Toplevel):
     def _on_global_key(self, key) -> None:
         from .hotkeys import key_name
         try:
-            if key_name(key) == "f6":
+            if key_name(key) in ("f6", "f7"):
                 self._f6_requested = True
         except Exception:
             pass
@@ -131,9 +137,15 @@ class ActionDialog(tk.Toplevel):
     def capture_cursor(self) -> None:
         if not self._coord_active or not self.winfo_exists():
             return
-        self.use_cursor()
+        try:
+            self.use_cursor()
+            text = f"Захвачено {time.strftime('%H:%M:%S')}: ({self.vars['x'].get()}, {self.vars['y'].get()})"
+            color = "#1a7f37"
+        except Exception as error:
+            text = f"Ошибка захвата: {error}"
+            color = "#c0392b"
         if self._capture_hint is not None and self._capture_hint.winfo_exists():
-            self._capture_hint.config(text=f"Захвачено: ({self.vars['x'].get()}, {self.vars['y'].get()})")
+            self._capture_hint.config(text=text, foreground=color)
 
     def capture_delayed(self) -> None:
         if self._capture_hint is not None and self._capture_hint.winfo_exists():
@@ -230,7 +242,7 @@ class ActionDialog(tk.Toplevel):
             row_buttons.grid(row=next_row, column=0, columnspan=2, sticky="w", pady=(6, 2))
             ttk.Button(row_buttons, text="Координаты текущего курсора", command=self.use_cursor).pack(side="left")
             ttk.Button(row_buttons, text="Захват через 3 с", command=self.capture_delayed).pack(side="left", padx=(6, 0))
-            self._capture_hint = ttk.Label(self.form, text="Или наведите курсор на точку и нажмите F6 (клик не нужен)")
+            self._capture_hint = ttk.Label(self.form, text="Наведите курсор на точку и нажмите F6 (или F7) — клик не нужен")
             self._capture_hint.grid(row=next_row + 1, column=0, columnspan=2, sticky="w", pady=(0, 2))
             next_row += 2
         if kind == "wait_color":
