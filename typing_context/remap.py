@@ -132,6 +132,35 @@ def combo_text(mods: int, vk: int) -> str:
     return "+".join(parts)
 
 
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _anonymous_ = ("union",)
+    _fields_ = [("type", wintypes.DWORD), ("union", _INPUTUNION)]
+
+
+def unicode_input_events(text: str) -> list[INPUT]:
+    encoded = text.encode("utf-16-le")
+    events = []
+    for offset in range(0, len(encoded), 2):
+        unit = int.from_bytes(encoded[offset:offset + 2], "little")
+        events.append(INPUT(type=1, ki=KEYBDINPUT(0, unit, 4, 0, 0)))
+        events.append(INPUT(type=1, ki=KEYBDINPUT(0, unit, 4 | 2, 0, 0)))
+    return events
+
+
 class Win32Injector:
     @staticmethod
     def key_down(vk: int) -> None:
@@ -148,13 +177,19 @@ class Win32Injector:
 
     @staticmethod
     def type_text(text: str) -> None:
-        if sys.platform != "win32":
+        if sys.platform != "win32" or not text:
             return
-        encoded = text.encode("utf-16-le")
-        for offset in range(0, len(encoded), 2):
-            unit = int.from_bytes(encoded[offset:offset + 2], "little")
-            ctypes.windll.user32.keybd_event(0, unit, 4, 0)
-            ctypes.windll.user32.keybd_event(0, unit, 4 | 2, 0)
+        user32 = ctypes.windll.user32
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
+        events = unicode_input_events(text)
+        for start in range(0, len(events), 100):
+            chunk = events[start:start + 100]
+            array_type = INPUT * len(chunk)
+            array = array_type(*chunk)
+            sent = user32.SendInput(len(chunk), array, ctypes.sizeof(INPUT))
+            if sent != len(chunk):
+                raise RuntimeError(f"SendInput вставил только {sent} из {len(chunk)} событий")
 
     @staticmethod
     def mouse_click(button: int) -> None:

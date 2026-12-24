@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import sys
 import tempfile
 import time
@@ -44,6 +45,19 @@ class RemapTests(unittest.TestCase):
         adapter = adapter or Adapter()
         injector = injector or Injector()
         return RemapEngine(lambda: rules, lambda: "", adapter, injector), adapter, injector
+
+    @unittest.skipUnless(sys.platform == "win32", "Структура Win32 INPUT проверяется на Windows")
+    def test_unicode_events_keep_cyrillic_and_supplementary_codes(self):
+        from typing_context.remap import INPUT, unicode_input_events
+        self.assertEqual(ctypes.sizeof(INPUT), 40)
+        text = "Привет ё🐾"
+        events = unicode_input_events(text)
+        units = [events[index].ki.wScan for index in range(0, len(events), 2)]
+        expected = list(text.encode("utf-16-le"))
+        decoded_units = [expected[index] | expected[index + 1] << 8 for index in range(0, len(expected), 2)]
+        self.assertEqual(units, decoded_units)
+        self.assertIn(ord("П"), units)
+        self.assertGreater(max(units), 255)
 
     def test_combo_parsing_and_labels(self):
         self.assertEqual(parse_combo("Alt + K"), (ord("K"), ALT))
