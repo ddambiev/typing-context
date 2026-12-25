@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -30,6 +31,7 @@ class MonitorService:
         self._thread: threading.Thread | None = None
         self._notified: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
+        self.last_tick_at = time.monotonic()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -45,6 +47,8 @@ class MonitorService:
             self._thread.join(timeout=2)
 
     def set_monitoring(self, enabled: bool) -> None:
+        if enabled:
+            self.start()
         self.store.settings.monitoring = enabled
         self.store.save()
         with self._lock:
@@ -53,7 +57,7 @@ class MonitorService:
                 self.snapshot.layout, None, running=enabled
             )
         self._wake.set()
-        self.on_event("changed", self.snapshot)
+        self._emit("changed", self.snapshot)
 
     def set_notifications(self, enabled: bool) -> None:
         self.store.settings.notifications = enabled
@@ -76,7 +80,7 @@ class MonitorService:
         self._notified.discard(context.key)
         with self._lock:
             self.snapshot = Snapshot(context, layout, rule, running=self.store.settings.monitoring)
-        self.on_event("rules", self.snapshot)
+        self._emit("rules", self.snapshot)
         return rule
 
     def update_rule_layout(self, rule_id: str, layout: LayoutInfo) -> None:
@@ -90,7 +94,7 @@ class MonitorService:
         if current.active_rule and current.active_rule.rule_id == rule_id:
             with self._lock:
                 self.snapshot = Snapshot(current.context, current.layout, updated, current.error, current.running)
-        self.on_event("rules", self.snapshot)
+        self._emit("rules", self.snapshot)
 
     def delete_rule(self, rule_id: str) -> None:
         self.store.rules.pop(rule_id, None)
@@ -99,12 +103,18 @@ class MonitorService:
         if current.active_rule and current.active_rule.rule_id == rule_id:
             with self._lock:
                 self.snapshot = Snapshot(current.context, current.layout, running=current.running)
-        self.on_event("rules", self.snapshot)
+        self._emit("rules", self.snapshot)
 
     def _publish(self, event: str, snapshot: Snapshot) -> None:
         with self._lock:
             self.snapshot = snapshot
-        self.on_event(event, snapshot)
+        self._emit(event, snapshot)
+
+    def _emit(self, event: str, snapshot: Snapshot) -> None:
+        try:
+            self.on_event(event, snapshot)
+        except Exception:
+            pass  # Ошибка коллбека интерфейса не должна останавливать фоновый опрос.
 
     def tick(self) -> None:
         previous = self.snapshot
@@ -129,12 +139,17 @@ class MonitorService:
             self._publish("restored" if restored else "changed", current)
             if changed and not rule and self.store.settings.notifications and context.key not in self._notified:
                 self._notified.add(context.key)
-                self.on_event("missing_rule", current)
+                self._emit("missing_rule", current)
         except Exception as error:  # Системные API не должны останавливать фоновый цикл.
             self._publish("error", Snapshot(previous.context, previous.layout, error=str(error)))
 
     def _run(self) -> None:
+        self.last_tick_at = time.monotonic()
         while not self._stop.is_set():
-            self.tick()
-            self._wake.wait(self.store.settings.poll_interval_ms / 1000)
+            try:
+                self.tick()
+            except Exception:
+                pass  # Поток не должен завершаться из-за единичной ошибки.
+            self.last_tick_at = time.monotonic()
+            self._wake.wait(max(0.05, self.store.settings.poll_interval_ms / 1000))
             self._wake.clear()

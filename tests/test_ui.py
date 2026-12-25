@@ -283,6 +283,35 @@ class MacroActionDialogTests(unittest.TestCase):
             dialog.destroy()
 
 
+class CorrectionContextTests(unittest.TestCase):
+    def test_context_independent_of_dead_monitor_snapshot(self):
+        import os
+        import types
+        from typing_context.models import WindowContext
+        from typing_context.ui import App
+
+        live = WindowContext("notepad++.exe", "notepad++.exe", "file", process_id=os.getpid() + 1000)
+        service = types.SimpleNamespace(snapshot=types.SimpleNamespace(context=None))
+        stub = types.SimpleNamespace(
+            macro_engine=types.SimpleNamespace(busy=False),
+            focus_displayof=lambda: None,
+            adapter=types.SimpleNamespace(active_window=lambda: live),
+            service=service,
+        )
+        self.assertEqual(App.correction_context(stub), live.key)
+        # Даже если ОС не вернула окно, контекст не становится None (буфер не затирается).
+        stub2 = types.SimpleNamespace(
+            macro_engine=types.SimpleNamespace(busy=False),
+            focus_displayof=lambda: None,
+            adapter=types.SimpleNamespace(active_window=lambda: None),
+            service=service,
+        )
+        self.assertIsNotNone(App.correction_context(stub2))
+        # Фокус внутри окна самого TypingContext по-прежнему блокирует исправление.
+        stub.focus_displayof = lambda: object()
+        self.assertIsNone(App.correction_context(stub))
+
+
 @unittest.skipUnless(sys.platform == "win32", "Проверка Tk-диалога предназначена для Windows")
 class RemapDialogTests(unittest.TestCase):
     def test_macro_remap_rule_is_created(self):

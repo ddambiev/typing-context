@@ -259,6 +259,10 @@ class App(tk.Tk):
                 "правило приложения" if snapshot.active_rule else "без сохранённого правила"
             )
             self.layout_var.set(f"Раскладка: {layout} · {rule}")
+        if self.service.store.settings.monitoring and (
+            self.service._thread is None or not self.service._thread.is_alive()
+        ):
+            self.service.start()
         if time.monotonic() >= self._transient_until:
             self.status_var.set(snapshot.error or ("Отслеживание запущено" if snapshot.running else "Отслеживание приостановлено"))
         self.after(200, self._update_snapshot)
@@ -283,7 +287,10 @@ class App(tk.Tk):
                 if self.toast and self.toast.winfo_exists():
                     self.toast.destroy()
                 self.toast = Toast(self, snapshot)
-        self.after(0, apply)
+        try:
+            self.after(0, apply)
+        except Exception:
+            pass
 
     def save_rule(self, scope: str) -> None:
         try:
@@ -357,8 +364,23 @@ class App(tk.Tk):
     def correction_context(self):
         if self.macro_engine.busy or self.focus_displayof() is not None:
             return None  # Не исправлять ввод внутри настроек и редактора словаря.
-        snapshot = self.service.snapshot
-        return snapshot.context.key if snapshot.context else None
+        now = time.monotonic()
+        cached_at, cached_key = getattr(self, "_ctx_cache", (0.0, None))
+        if cached_key is not None and now - cached_at < 0.25:
+            return cached_key
+        key = None
+        try:
+            context = self.adapter.active_window()
+            if context and context.process_id != os.getpid():
+                key = context.key
+        except Exception:
+            key = None
+        if key is None and self.service.snapshot.context is not None:
+            key = self.service.snapshot.context.key
+        if key is None:
+            key = ("", "")  # Работа автокоррекции не должна зависеть от потока мониторинга окон.
+        self._ctx_cache = (now, key)
+        return key
 
     def refresh_hotkey_hint(self) -> None:
         self.hotkey_hint_var.set(

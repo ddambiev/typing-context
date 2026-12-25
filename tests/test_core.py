@@ -120,5 +120,25 @@ class CoreTests(unittest.TestCase):
             self.assertTrue((legacy / "dictionary.json").exists())
 
 
+    def test_monitor_loop_survives_callback_errors_and_restarts(self):
+        import time as _time
+        self.store.settings.poll_interval_ms = 20
+        self.service.on_event = lambda event, snap: (_ for _ in ()).throw(RuntimeError("ui callback failed"))
+        self.service.start()
+        first_tick = self.service.last_tick_at
+        _time.sleep(0.25)
+        self.assertTrue(self.service._thread.is_alive())
+        self.assertGreater(self.service.last_tick_at, first_tick)
+        # Имитация умершего потока: set_monitoring(True) должен поднять новый.
+        self.service._stop.set()
+        self.service._thread.join(2)
+        self.assertFalse(self.service._thread.is_alive())
+        self.service._stop.clear()
+        self.service.set_monitoring(True)
+        _time.sleep(0.15)
+        self.assertTrue(self.service._thread.is_alive())
+        self.service.close()
+
+
 if __name__ == "__main__":
     unittest.main()

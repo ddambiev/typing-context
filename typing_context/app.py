@@ -29,7 +29,7 @@ def main() -> int:
             set_autostart(True)  # Обновляет команду старых версий, добавляя --minimized.
         except OSError:
             pass  # Не мешаем запуску, если система запретила изменение автозагрузки.
-    service = MonitorService(adapter, store, lambda event, snapshot: app.handle_event(event, snapshot))
+    service = MonitorService(adapter, store, lambda event, snapshot: None)
     corrector = AutoCorrector(
         adapter, store,
         lambda: app.correction_context(),
@@ -40,6 +40,7 @@ def main() -> int:
         on_pause=lambda: app.pause_from_tray(),
     )
     app = App(service, corrector, tray, adapter.warning)
+    service.on_event = app.handle_event
     if "--minimized" in sys.argv and tray.icon:
         app.withdraw()
     app.mainloop()
